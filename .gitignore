@@ -18,3 +18,7 @@ Thumbs.db
 .env
 .env.*
 !.env.example
+
+# Lab PC client
+local-client/config.json
+__pycache__/
