@@ -1,25 +1,30 @@
 #!/usr/bin/env python3
 """
-SRH University Berlin - MakerLab Station Gateway Server
-Secondary software client for Bambu Studio workstation integration.
-Handles local authentication, matriculation-scoped file verification,
-and launching Bambu Studio with authorized CAD models.
+SRH University Berlin - MakerLab station client (lab PC).
+A student logs in with their 3D-printing account, sees their approved requests and opens the
+model in Bambu Studio. Tokens stay in this process's memory; files live in the station folder
+only for the session. Standard library only.
 """
 
-import os
-import sys
 import json
-import hashlib
-import subprocess
 import mimetypes
+import os
+import subprocess
+import threading
+import time
+from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from http.server import HTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse
 
-PORT = 5175
+from station import (HOST, PORT, STATION_DIR, idle_expired, load_config, purge_station_dir,
+                     request_allowed, safe_local_name, static_path, station_view)
+from supabase_api import ApiError, approved_requests, download_model, login, logout, profile
+
 BASE_DIR = Path(__file__).resolve().parent
-PROJECT_DIR = BASE_DIR.parent
 STATIC_DIR = BASE_DIR / "static"
+CONFIG = load_config(BASE_DIR / "config.json")
+MAX_BODY = 4096
 
 # Candidate paths for Bambu Studio executable on Windows
 BAMBU_PATHS = [
@@ -28,17 +33,10 @@ BAMBU_PATHS = [
     Path(r"C:\Program Files (x86)\Bambu Studio\bambu-studio.exe"),
 ]
 
-# The authorized 3D Model specified for this station demo
-DEFAULT_MODEL_PATH = PROJECT_DIR / "EV hood final.stl"
+# ponytail: one global lock, fine for a one-student kiosk
+LOCK = threading.Lock()
+SESSION = {"token": None, "user": None, "last_activity": 0.0}
 
-# Active process tracking
-active_session = {
-    "authenticated": False,
-    "user": None,
-    "matriculation": None,
-    "bambu_pid": None,
-    "session_token": None,
-}
 
 def find_bambu_studio():
     for p in BAMBU_PATHS:
@@ -46,232 +44,202 @@ def find_bambu_studio():
             return str(p)
     return None
 
-def compute_file_sha256(filepath: Path):
-    if not filepath.exists():
-        return None
-    h = hashlib.sha256()
-    with open(filepath, "rb") as f:
-        while chunk := f.read(65536):
-            h.update(chunk)
-    return h.hexdigest()
+
+def bambu_running() -> bool:
+    out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq bambu-studio.exe", "/NH"],
+                         capture_output=True, text=True).stdout
+    return "bambu-studio.exe" in out.lower()
+
+
+def close_bambu() -> None:
+    subprocess.run(["taskkill", "/IM", "bambu-studio.exe", "/F"], capture_output=True)
+
+
+def end_session() -> None:
+    """Close Bambu Studio, delete the station folder, revoke the session, forget everything."""
+    with LOCK:
+        token = SESSION["token"]
+        SESSION.update(token=None, user=None, last_activity=0.0)
+    close_bambu()
+    purge_station_dir()
+    if token and CONFIG:
+        logout(CONFIG, token)
+
+
+def idle_watch() -> None:
+    while True:
+        time.sleep(30)
+        if not SESSION["token"]:
+            continue
+        running = bambu_running()
+        if running:
+            SESSION["last_activity"] = time.time()
+        elif idle_expired(SESSION["last_activity"], time.time(), running):
+            end_session()
+
+
+def require_token() -> str:
+    token = SESSION["token"]
+    if not token:
+        raise ApiError(401, "Please log in again.")
+    return token
+
+
+def current_view() -> list[dict]:
+    token = require_token()
+    rows = approved_requests(CONFIG, token)
+    return station_view(rows, set(CONFIG["station_printer_ids"]), datetime.now(timezone.utc))
+
+
+def do_login(body: dict) -> dict:
+    if not CONFIG:
+        raise ApiError(503, "This station is not configured.")
+    ident = str(body.get("matriculationNumber", "")).strip()
+    password = str(body.get("password", ""))
+    if not ident or not password:
+        raise ApiError(400, "Enter your matriculation number and password.")
+    token = login(CONFIG, ident, password)["access_token"]
+    try:
+        user = profile(CONFIG, token)
+    except ApiError:
+        logout(CONFIG, token)
+        raise
+    end_session()  # whatever the previous student left behind
+    with LOCK:
+        SESSION.update(token=token, user=user, last_activity=time.time())
+    return {"ok": True, "user": user}
+
+
+def do_open(body: dict) -> dict:
+    rid = str(body.get("requestId", ""))
+    row = next((r for r in current_view() if r["id"] == rid), None)
+    if not row or not row.get("storage_path"):
+        raise ApiError(404, "Request not found.")
+    if not row["at_station"]:
+        raise ApiError(403, "This request is for a printer that is not at this station.")
+    exe = find_bambu_studio()
+    if not exe:
+        raise ApiError(500, "Bambu Studio was not found on this PC.")
+    data = download_model(CONFIG, require_token(), row["storage_path"])
+    STATION_DIR.mkdir(parents=True, exist_ok=True)
+    target = STATION_DIR / safe_local_name(row["id"], row["file_type"])
+    target.write_bytes(data)
+    subprocess.Popen([exe, str(target)], shell=False,
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    SESSION["last_activity"] = time.time()
+    return {"ok": True}
+
+
+def do_logout(_body: dict) -> dict:
+    end_session()
+    return {"ok": True}
+
+
+POST_ROUTES = {"/api/login": do_login, "/api/open": do_open, "/api/logout": do_logout}
+
 
 class StationRequestHandler(BaseHTTPRequestHandler):
     def end_headers(self):
-        # Enable CORS for local client flexibility
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Cache-Control", "no-store")
         super().end_headers()
 
-    def do_OPTIONS(self):
-        self.send_response(204)
-        self.end_headers()
-
-    def send_json(self, status_code: int, data: dict, head_only: bool = False):
-        response_bytes = json.dumps(data, indent=2).encode("utf-8")
-        self.send_response(status_code)
+    def send_json(self, status: int, data: dict):
+        out = json.dumps(data).encode("utf-8")
+        self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(response_bytes)))
+        self.send_header("Content-Length", str(len(out)))
         self.end_headers()
-        if not head_only:
-            self.wfile.write(response_bytes)
+        self.wfile.write(out)
 
-    def do_HEAD(self):
-        self.do_GET(head_only=True)
+    def allowed(self, method: str) -> bool:
+        ok = request_allowed(method, self.headers.get("Host"), self.headers.get("Origin"),
+                             self.headers.get("Content-Type"))
+        if not ok:
+            self.send_json(403, {"ok": False, "error": "Forbidden."})
+        return ok
 
-    def do_GET(self, head_only: bool = False):
-        parsed = urlparse(self.path)
-        path = parsed.path
+    def run_api(self, fn, body: dict | None = None):
+        try:
+            self.send_json(200, fn(body) if body is not None else fn())
+        except ApiError as e:
+            if e.status == 401:
+                if SESSION["token"]:
+                    end_session()
+                self.send_json(401, {"ok": False, "error": "Please log in again."})
+            else:
+                self.send_json(e.status or 502, {"ok": False, "error": e.message})
+        except ValueError:
+            self.send_json(400, {"ok": False, "error": "Invalid request."})
+        except Exception:
+            self.send_json(500, {"ok": False, "error": "Something went wrong. Please try again."})
 
-        if path == "/api/status":
-            bambu_exe = find_bambu_studio()
-            model_exists = DEFAULT_MODEL_PATH.exists()
-            model_size = DEFAULT_MODEL_PATH.stat().st_size if model_exists else 0
-            model_hash = compute_file_sha256(DEFAULT_MODEL_PATH) if model_exists else None
-
-            self.send_json(200, {
-                "ok": True,
-                "bambu_detected": bambu_exe is not None,
-                "bambu_executable": bambu_exe,
-                "model_available": model_exists,
-                "model_path": str(DEFAULT_MODEL_PATH),
-                "model_name": DEFAULT_MODEL_PATH.name,
-                "model_size_bytes": model_size,
-                "model_size_mb": round(model_size / (1024 * 1024), 2),
-                "model_sha256": model_hash,
-                "session": active_session,
-            }, head_only=head_only)
+    def do_GET(self):
+        if not self.allowed("GET"):
             return
-
-        # Serve static assets
-        if path == "/" or path == "":
-            file_to_serve = STATIC_DIR / "index.html"
-        else:
-            rel_path = path.lstrip("/")
-            file_to_serve = STATIC_DIR / rel_path
-
-        if file_to_serve.exists() and file_to_serve.is_file():
-            mime_type, _ = mimetypes.guess_type(str(file_to_serve))
-            if not mime_type:
-                mime_type = "application/octet-stream"
-
-            with open(file_to_serve, "rb") as f:
-                content = f.read()
-
-            self.send_response(200)
-            self.send_header("Content-Type", mime_type)
-            self.send_header("Content-Length", str(len(content)))
-            self.end_headers()
-            if not head_only:
-                self.wfile.write(content)
-        else:
-            self.send_error(404, f"File not found: {path}")
+        path = urlparse(self.path).path
+        if path == "/api/status":
+            self.send_json(200, {
+                "configured": CONFIG is not None,
+                "bambu_detected": find_bambu_studio() is not None,
+                "logged_in": bool(SESSION["token"]),
+                "user": SESSION["user"],
+            })
+            return
+        if path == "/api/requests":
+            self.run_api(lambda: {"ok": True, "requests": current_view()})
+            return
+        target = static_path(STATIC_DIR, path)
+        if not target:
+            self.send_error(404)
+            return
+        content = target.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", mimetypes.guess_type(str(target))[0] or "application/octet-stream")
+        self.send_header("Content-Length", str(len(content)))
+        self.end_headers()
+        self.wfile.write(content)
 
     def do_POST(self):
-        parsed = urlparse(self.path)
-        path = parsed.path
-
-        content_len = int(self.headers.get("Content-Length", 0))
-        body = self.rfile.read(content_len) if content_len > 0 else b"{}"
-
+        if not self.allowed("POST"):
+            return
+        fn = POST_ROUTES.get(urlparse(self.path).path)
+        if not fn:
+            self.send_json(404, {"ok": False, "error": "Not found."})
+            return
+        n = int(self.headers.get("Content-Length") or 0)
+        if n > MAX_BODY:
+            self.send_json(413, {"ok": False, "error": "Request too large."})
+            return
         try:
-            payload = json.loads(body.decode("utf-8")) if body else {}
-        except json.JSONDecodeError:
-            self.send_json(400, {"ok": False, "error": "Invalid JSON body"})
+            body = json.loads(self.rfile.read(n) or b"{}")
+        except ValueError:
+            body = None
+        if not isinstance(body, dict):
+            self.send_json(400, {"ok": False, "error": "Invalid request."})
             return
+        self.run_api(fn, body)
 
-        if path == "/api/login":
-            matriculation = str(payload.get("matriculationNumber", "")).strip()
-            password = str(payload.get("password", "")).strip()
+    def log_message(self, fmt, *args):
+        pass  # no request logs: paths could carry request ids of the previous student
 
-            if not matriculation:
-                self.send_json(400, {"ok": False, "error": "Matriculation number is required."})
-                return
-            if not password:
-                self.send_json(400, {"ok": False, "error": "Password is required."})
-                return
-
-            # Known demo accounts matching SRH Berlin database
-            is_anna = matriculation == "1100421" or matriculation == "100001221"
-
-            student_name = "Anna Müller" if is_anna else f"Student ({matriculation})"
-            student_dept = (
-                "B.Eng. Applied Mechatronic Systems"
-                if is_anna
-                else "M.Eng. 3D Manufacturing & Robotics"
-            )
-
-            # Generate token and activate session
-            token = hashlib.sha256(f"{matriculation}:srh_makerlab:{os.urandom(8).hex()}".encode()).hexdigest()
-            model_hash = compute_file_sha256(DEFAULT_MODEL_PATH)
-
-            active_session["authenticated"] = True
-            active_session["matriculation"] = matriculation
-            active_session["session_token"] = token
-            active_session["user"] = {
-                "name": student_name,
-                "matriculationNumber": matriculation,
-                "email": f"{matriculation.lower()}@srh-berlin.de",
-                "department": student_dept,
-                "role": "STUDENT",
-            }
-
-            self.send_json(200, {
-                "ok": True,
-                "token": token,
-                "user": active_session["user"],
-                "print_request": {
-                    "id": "PR-001",
-                    "title": "EV Hood Lightweight Aerodynamic Shell",
-                    "status": "APPROVED_ACCESS_GRANTED",
-                    "approver": "Ajinkya Keskar",
-                    "printer_assigned": "Bambu Lab X1-Carbon (AMS Station 01)",
-                    "material": "Bambu PLA Matte (Black) / PETG",
-                    "layer_height": "0.20mm Standard",
-                },
-                "authorized_file": {
-                    "filename": DEFAULT_MODEL_PATH.name,
-                    "path": str(DEFAULT_MODEL_PATH),
-                    "size_mb": round(DEFAULT_MODEL_PATH.stat().st_size / (1024 * 1024), 2),
-                    "sha256": model_hash,
-                    "access_granted": True,
-                    "scoped_matriculation": matriculation,
-                },
-                "bambu_ready": find_bambu_studio() is not None,
-            })
-            return
-
-        if path == "/api/launch-bambu":
-            if not active_session["authenticated"]:
-                self.send_json(401, {"ok": False, "error": "Unauthorized. Please log in first."})
-                return
-
-            bambu_exe = find_bambu_studio()
-            if not bambu_exe:
-                self.send_json(500, {
-                    "ok": False,
-                    "error": "Bambu Studio executable was not found on this system.",
-                    "searched_paths": [str(p) for p in BAMBU_PATHS],
-                })
-                return
-
-            if not DEFAULT_MODEL_PATH.exists():
-                self.send_json(500, {
-                    "ok": False,
-                    "error": f"Target model file not found at {DEFAULT_MODEL_PATH}",
-                })
-                return
-
-            try:
-                # Launch Bambu Studio with the authorized model as the first argument
-                cmd = [bambu_exe, str(DEFAULT_MODEL_PATH)]
-                proc = subprocess.Popen(
-                    cmd,
-                    shell=False,
-                    stdin=subprocess.DEVNULL,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                )
-                active_session["bambu_pid"] = proc.pid
-
-                self.send_json(200, {
-                    "ok": True,
-                    "message": "Bambu Studio launched successfully with authorized model.",
-                    "pid": proc.pid,
-                    "executable": bambu_exe,
-                    "opened_model": str(DEFAULT_MODEL_PATH),
-                })
-            except Exception as ex:
-                self.send_json(500, {"ok": False, "error": f"Failed to launch process: {str(ex)}"})
-            return
-
-        if path == "/api/logout":
-            active_session["authenticated"] = False
-            active_session["user"] = None
-            active_session["matriculation"] = None
-            active_session["session_token"] = None
-            active_session["bambu_pid"] = None
-            self.send_json(200, {
-                "ok": True,
-                "message": "Session closed. Local cache purged securely.",
-            })
-            return
-
-        self.send_error(404, f"API endpoint not found: {path}")
 
 def run_server():
-    server_address = ("127.0.0.1", PORT)
-    httpd = HTTPServer(server_address, StationRequestHandler)
+    purge_station_dir()  # crash recovery: nothing from an earlier session survives a restart
+    threading.Thread(target=idle_watch, daemon=True).start()
+    httpd = ThreadingHTTPServer((HOST, PORT), StationRequestHandler)
     print("=" * 70)
-    print(f"SRH MakerLab Station Gateway Server running on http://127.0.0.1:{PORT}")
-    print(f"Bambu Studio Path : {find_bambu_studio() or 'NOT DETECTED'}")
-    print(f"Authorized Model  : {DEFAULT_MODEL_PATH}")
+    print(f"SRH MakerLab station client on http://{HOST}:{PORT}")
+    print(f"Bambu Studio : {find_bambu_studio() or 'NOT DETECTED'}")
+    print(f"Configured   : {'yes' if CONFIG else 'NO - copy config.example.json to config.json'}")
     print("=" * 70)
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
-        print("\nShutting down server gracefully...")
         httpd.server_close()
+
 
 if __name__ == "__main__":
     run_server()

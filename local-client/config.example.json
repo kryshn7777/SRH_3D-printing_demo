@@ -1,0 +1,5 @@
+{
+  "supabase_url": "https://<project-ref>.supabase.co",
+  "supabase_anon_key": "<anon key>",
+  "station_printer_ids": ["PR-01", "PR-02", "PR-03", "PR-04", "PR-05"]
+}
