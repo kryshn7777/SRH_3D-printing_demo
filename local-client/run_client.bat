@@ -13,7 +13,14 @@ cd /d "%~dp0"
 :: Check if Python is installed
 where python >nul 2>&1
 if %ERRORLEVEL% NEQ 0 (
-    echo [ERROR] Python was not found in PATH. Please install Python 3.
+    echo [ERROR] Python was not found in PATH. Please install Python 3.11 or newer.
+    pause
+    exit /b 1
+)
+python -c "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)"
+if %ERRORLEVEL% NEQ 0 (
+    echo [ERROR] This client needs Python 3.11 or newer. Found:
+    python --version
     pause
     exit /b 1
 )

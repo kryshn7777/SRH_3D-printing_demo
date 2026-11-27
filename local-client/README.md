@@ -4,17 +4,26 @@ Runs on the university lab PC that is connected to the Bambu printers. A student
 their 3D-printing account (the same matriculation number and password as the website), sees their
 approved print requests and opens the model in **Bambu Studio** with one click.
 
-Python 3 standard library only. Nothing else to install.
+Python 3.11 or newer, standard library only. Nothing else to install.
 
 ## Set up the lab PC (once)
 
-1. Install Python 3 and Bambu Studio (default install folder). Add the 5 printers in Bambu Studio.
+1. Install Python 3.11+ (`python --version` to check; `run_client.bat` refuses older versions) and
+   Bambu Studio (default install folder). Add the 5 printers in Bambu Studio.
 2. Copy `config.example.json` to `config.json` and fill it in:
    - `supabase_url`, `supabase_anon_key`: Supabase > Project Settings > API (both are public values).
    - `station_printer_ids`: the IDs of the printers connected to this PC
      (Supabase > Table Editor > `printers` > column `id`).
    No passwords or secret keys go into this file.
-3. Double-click `run_client.bat`. It starts the local server on `http://127.0.0.1:5175` and opens
+3. **Stop the browser from saving students' passwords** (the lab PC is shared, so a saved password
+   would be offered to the next student). In the Windows account the station runs under, run once:
+   ```bat
+   reg add HKCU\Software\Policies\Microsoft\Edge /v PasswordManagerEnabled /t REG_DWORD /d 0 /f
+   reg add HKCU\Software\Policies\Google\Chrome /v PasswordManagerEnabled /t REG_DWORD /d 0 /f
+   ```
+   Restart the browser, then check `edge://policy` (or `chrome://policy`) lists `PasswordManagerEnabled`
+   as `false`. This switches off password saving for that Windows account's Edge/Chrome entirely.
+4. Double-click `run_client.bat`. It starts the local server on `http://127.0.0.1:5175` and opens
    the station window (Edge or Chrome app mode).
 
 If `config.json` is missing, the window shows "This station is not configured".
