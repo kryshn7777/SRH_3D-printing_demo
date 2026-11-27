@@ -13,10 +13,10 @@ are set. Set them and it switches to the real backend. No code changes.
      (add `http://localhost:5173/` for development).
    - **Custom SMTP** (SRH mail relay, Resend, ...). The built-in sender allows ~2 emails/hour and only
      delivers to project members, so real students would never get a confirmation mail.
-   - **Attack Protection: enable CAPTCHA** (Cloudflare Turnstile or hCaptcha). Without it anyone can
-     burn the email quota with fake sign-ups. (The app does not send a captcha token yet; add
-     `options.captchaToken` in `LiveProvider.signUpStudent` and allow the provider in the CSP in
-     `vite.config.ts` when you switch it on.)
+   - **CAPTCHA: leave it off until the CAPTCHA follow-up.** Supabase's CAPTCHA also guards password
+     sign-in, which the `login` function uses for the website and the lab PC, and neither sends a
+     captcha token yet, so switching it on would break every login. Until then the `login` function's
+     rate limits and custom SMTP are the guard against fake sign-ups.
 4. **Staff accounts (important).** Staff addresses can only be registered with a one-time invitation
    code, so a stranger cannot pre-register the approver's mailbox and set its password. For each person:
    ```sql
@@ -38,6 +38,27 @@ are set. Set them and it switches to the real backend. No code changes.
    - Hosted: GitHub repo > Settings > Secrets and variables > Actions > **Variables** >
      `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, then re-run the deploy workflow.
    The anon key is public by design. **Never** put the `service_role` key in the app or the repo.
+8. **Files on BST-Cloud.** Models and estimate screenshots are stored encrypted on BST-Cloud by the
+   `files` function. The professor's login is never stored:
+   1. The professor logs in at `https://cloud.bstsrhberlin.com`, creates a folder `3d-printing`, and
+      creates a **share link** for it with **Allow upload and editing** and a **password**. The token is
+      the last part of the link (`.../s/<token>`).
+   2. On your own machine, check the link works over WebDAV (expect `207`):
+      `curl -s -o /dev/null -w "%{http_code}" -u "anonymous:<share password>" -X PROPFIND -H "Depth: 1" https://cloud.bstsrhberlin.com/public.php/dav/files/<token>/`
+      If you get `401`, retry with the token instead of `anonymous`; whichever works is the user below.
+      If BST-Cloud does not allow upload links, use an app password instead (Settings > Security >
+      Devices & sessions): root `https://cloud.bstsrhberlin.com/remote.php/dav/files/<user>/3d-printing`,
+      user = the Nextcloud user name, password = the app password.
+   3. Generate the encryption key and **save it in a password manager** (lose it and every stored file
+      is unreadable): `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`
+   4. Edge Functions > Secrets: `NEXTCLOUD_DAV_ROOT=https://cloud.bstsrhberlin.com/public.php/dav/files/<token>`,
+      `NEXTCLOUD_DAV_USER=anonymous`, `NEXTCLOUD_DAV_PASSWORD=<share password>`, `FILES_ENCRYPTION_KEY=<key>`.
+   5. Deploy the function `files` with both files from `supabase/functions/files/` (`index.ts`,
+      `crypto.ts`): `npx supabase functions deploy files --project-ref <ref>`, or in the dashboard editor
+      add both files. Leave **Verify JWT** on.
+   6. Re-run `schema.sql`. Then upload a model on the website and check that the copy in the
+      `3d-printing` folder is unreadable (encrypted) while the website still shows the 3D preview.
+9. **Lab PC:** see `local-client/README.md` (it needs only the Project URL and anon key).
 
 ## What protects it
 
@@ -48,15 +69,15 @@ are set. Set them and it switches to the real backend. No code changes.
 | Writes | Requests, reviews, revokes go through `SECURITY DEFINER` functions (`search_path = ''`) that re-check role, ownership and state |
 | Rate limits | `create_request` 20/h, reviews 120/h, writes 300/h, uploads 20/h per user (`P0429 rate_limited`) |
 | Login | Edge function: attempts counted *before* the password check (atomic, parallel requests cannot bypass), 6 per 15 min per (id, IP), 30 per id, 40 per IP; fails closed; generic error; email never returned |
-| Files | Private bucket, 50 MB per file, 150 MB per user in total, `.stl/.3mf/.obj`, path must start with the user's id, served as `octet-stream` |
-| Print estimates | Screenshot in a private `estimates` bucket (PNG only, 5 MB, own folder, same quota); rows validated and cleaned by `private.clean_estimate`; required on every submit path. Values are student-supplied and information-only |
+| Files | Stored on BST-Cloud, AES-256-GCM encrypted by the `files` function (key only in Supabase secrets). `public.reserve_upload` checks role, type (`.stl/.3mf/.obj`, PNG), size (50 MB / 5 MB) and quota (20/h, 150 MB per user); reads only by the owner or a professor (`public.can_read_file`); served as `octet-stream` |
+| Print estimates | Screenshot stored like models (PNG only, 5 MB, same quota); rows validated and cleaned by `private.clean_estimate`; required on every submit path. Values are student-supplied and information-only |
 | Audit | `audit_log` is append-only; actors/timestamps are stamped by the server; CSV export neutralises spreadsheet formulas |
 | Browser | Strict CSP (connect-src only this site + your Supabase project) |
 
 ## Updating an existing project
 
 Re-run `supabase/schema.sql` in the SQL editor after pulling new versions. It is safe to run again and
-adds what is missing (for example the print-estimate columns and the `estimates` bucket).
+adds what is missing (for example the print-estimate columns and the `private.files` table).
 
 ## Known limits (read before launch)
 
@@ -75,8 +96,11 @@ adds what is missing (for example the print-estimate columns and the `estimates`
 - **Lockout.** 30 wrong tries in 15 minutes against one matriculation number locks that student out
   for the window. Accepted.
 - Two unconfirmed sign-ups with the same matriculation number: the second can never confirm.
-- **Free tier storage is 1 GB** (about 200 models at 5 MB), no automatic backups, and orphaned uploads
-  (uploaded but never attached to a request) are not cleaned up automatically.
+- **Storage space** comes from the BST-Cloud account behind the share link (check its quota). No
+  automatic backups, and orphaned uploads (uploaded but never attached to a request) are not cleaned up.
+- **Files go through the `files` function in memory.** A 50 MB upload must fit the function's memory and
+  time limits; test the largest file once. If it fails, lower the 50 MB limit (SQL + app) rather than
+  splitting files.
 - **Print estimates are not verified.** Screenshot text is read in the student's browser (OCR can misread,
   students can correct rows) and sliced files are parsed there too; the professor sees the screenshot to compare.
 - Approver email notifications were removed with the Microsoft login. Staff see pending requests in the app.
