@@ -63,6 +63,26 @@ async function reserve(g: Guard): Promise<number> {
 const release = (guards: Guard[]) =>
   Promise.all(guards.map((g) => service.rpc('login_guard_release', { p_key: g.key, p_window: g.window }))).catch(() => {});
 
+// Moodle hook: to log in with the LMS account instead, replace the body with
+// token.php -> core_webservice_get_site_info -> find/create the profile -> mint the session.
+// See docs/superpowers/specs/2026-11-27-supabase-auth-bst-cloud-files-design.md section 5.
+async function checkCredentials(identifier: string, isMatric: boolean, password: string) {
+  // Resolve the login email server-side; never send it back to the browser.
+  let email: string | null = isMatric ? null : identifier;
+  if (isMatric) {
+    const { data } = await service.from('profiles').select('email').eq('matriculation_number', identifier).maybeSingle();
+    email = data?.email ?? null;
+  }
+
+  const anon = createClient(url, anonKey, { auth: { persistSession: false, autoRefreshToken: false } });
+  // Unknown identifiers still run a sign-in so the response does not obviously reveal who exists.
+  const { data, error } = await anon.auth.signInWithPassword({
+    email: email ?? `nobody-${crypto.randomUUID()}@srh-berlin.de`,
+    password,
+  });
+  return { email, data, error };
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(req) });
   if (req.method !== 'POST') return json(req, 405, { error: 'Method not allowed.' });
@@ -100,19 +120,7 @@ Deno.serve(async (req) => {
     return json(req, 429, { error: 'Too many attempts. Please wait 15 minutes and try again.' }, { 'Retry-After': '900' });
   }
 
-  // Resolve the login email server-side; never send it back to the browser.
-  let email: string | null = isEmail ? identifier : null;
-  if (isMatric) {
-    const { data } = await service.from('profiles').select('email').eq('matriculation_number', identifier).maybeSingle();
-    email = data?.email ?? null;
-  }
-
-  const anon = createClient(url, anonKey, { auth: { persistSession: false, autoRefreshToken: false } });
-  // Unknown identifiers still run a sign-in so the response does not obviously reveal who exists.
-  const { data, error } = await anon.auth.signInWithPassword({
-    email: email ?? `nobody-${crypto.randomUUID()}@srh-berlin.de`,
-    password,
-  });
+  const { email, data, error } = await checkCredentials(identifier, isMatric, password);
 
   if (error || !data.session || !email) {
     // Auth itself is throttling or down: not the user's fault, do not count it against them.
