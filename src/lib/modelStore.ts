@@ -2,56 +2,55 @@ import { supabase } from './supabase';
 import { registerRemoteModelStore } from '../utils/stlStorageAndParser';
 import { registerRemoteImageStore } from '../utils/estimateImageStore';
 
-// 3D models live in the private "models" bucket, one folder per user (see supabase/schema.sql).
+// Files are stored encrypted on BST-Cloud by the "files" edge function (supabase/functions/files).
+// The function and public.reserve_upload decide who may upload or read; the browser never talks to BST-Cloud.
+type Kind = 'models' | 'estimates';
+
+async function uploadFile(kind: Kind, name: string, blob: Blob, refusedMessage: string): Promise<string> {
+  const { data: auth } = await supabase.auth.getUser();
+  if (!auth.user) throw new Error('Please log in again to upload files.');
+  const { data, error } = await supabase.functions.invoke(
+    `files?kind=${kind}&name=${encodeURIComponent(name)}`,
+    { body: blob }
+  );
+  if (error || typeof data?.path !== 'string') {
+    const status = (error as { context?: Response } | null)?.context?.status ?? 0;
+    throw new Error([400, 403, 413, 429].includes(status) ? refusedMessage : 'Upload failed. Please try again.');
+  }
+  return data.path;
+}
+
+async function downloadFile(kind: Kind, key: string): Promise<Blob | null> {
+  const { data, error } = await supabase.functions.invoke(
+    `files?kind=${kind}&path=${encodeURIComponent(key)}`,
+    { method: 'GET' }
+  );
+  return error || !(data instanceof Blob) ? null : data;
+}
+
 registerRemoteModelStore({
   async save(buffer, fileName, fileType) {
-    const { data: auth } = await supabase.auth.getUser();
-    if (!auth.user) throw new Error('Please log in again to upload files.');
     const ext = fileType.toLowerCase();
-    const base = fileName.replace(/\.[^.]+$/, '').replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 60) || 'model';
-    const path = `${auth.user.id}/${Date.now()}-${base}.${ext}`;
-    const { error } = await supabase.storage
-      .from('models')
-      .upload(path, new Blob([buffer], { type: 'application/octet-stream' }), {
-        contentType: 'application/octet-stream',
-        upsert: false,
-      });
-    if (error) {
-      throw new Error(
-        /row-level security|policy|exceeded/i.test(error.message)
-          ? 'Upload was refused (too many uploads this hour, or the file is not allowed).'
-          : 'Upload failed. Please try again.'
-      );
-    }
-    return path;
+    const base = fileName.replace(/\.[^.]+$/, '') || 'model';
+    return uploadFile(
+      'models',
+      `${base}.${ext}`,
+      new Blob([buffer], { type: 'application/octet-stream' }),
+      'Upload was refused (too many uploads this hour, or the file is not allowed).'
+    );
   },
   async load(key) {
-    const { data, error } = await supabase.storage.from('models').download(key);
-    if (error || !data) return null;
-    return { key, buffer: await data.arrayBuffer(), fileName: key.split('/').pop() ?? key, fileType: '', savedAt: '' };
+    const blob = await downloadFile('models', key);
+    if (!blob) return null;
+    return { key, buffer: await blob.arrayBuffer(), fileName: key.split('/').pop() ?? key, fileType: '', savedAt: '' };
   },
 });
 
-// Estimate screenshots live in the private "estimates" bucket, one folder per user.
 registerRemoteImageStore({
-  async save(png) {
-    const { data: auth } = await supabase.auth.getUser();
-    if (!auth.user) throw new Error('Please log in again to upload files.');
-    const path = `${auth.user.id}/${Date.now()}-estimate.png`;
-    const { error } = await supabase.storage
-      .from('estimates')
-      .upload(path, png, { contentType: 'image/png', upsert: false });
-    if (error) {
-      throw new Error(
-        /row-level security|policy|exceeded/i.test(error.message)
-          ? 'Upload was refused (too many uploads this hour, or the image is too large).'
-          : 'Upload failed. Please try again.'
-      );
-    }
-    return path;
+  save(png) {
+    return uploadFile('estimates', 'estimate.png', png, 'Upload was refused (too many uploads this hour, or the image is too large).');
   },
-  async load(key) {
-    const { data, error } = await supabase.storage.from('estimates').download(key);
-    return error || !data ? null : data;
+  load(key) {
+    return downloadFile('estimates', key);
   },
 });
