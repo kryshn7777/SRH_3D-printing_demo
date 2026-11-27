@@ -69,6 +69,7 @@ def download_model(cfg: dict, token: str, storage_path: str) -> bytes:
 
 def logout(cfg: dict, token: str) -> None:
     try:
-        _call(cfg, "POST", "/auth/v1/logout", token, body={})
+        # scope=local: end only this session, not the student's website logins on other devices
+        _call(cfg, "POST", "/auth/v1/logout?scope=local", token, body={})
     except ApiError:
         pass

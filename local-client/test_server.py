@@ -1,7 +1,11 @@
 """Server handlers against the fake Supabase. Run: python -m unittest discover -s local-client -p "test_*.py" -v"""
+import tempfile
 import threading
 import unittest
 from http.server import ThreadingHTTPServer
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 import server
 from supabase_api import ApiError
@@ -27,6 +31,54 @@ class ServerTests(unittest.TestCase):
             server.do_login({"matriculationNumber": "100000011", "password": "wrong"})
         self.assertNotEqual(cm.exception.status, 401)
         self.assertEqual(cm.exception.message, "Matriculation number or password is incorrect.")
+
+    def test_logout_during_download_leaves_nothing(self):
+        # The student clicks Log out (or the next student logs in) while the model is downloading:
+        # nothing may be written or opened afterwards.
+        row = {"id": "REQ-1", "printer_id": "PR-01", "file_type": "STL", "storage_path": "u/x.stl",
+               "access_grants": [{"expires_at": "2099-01-01T00:00:00+00:00", "revoked_at": None}]}
+        popen_calls = []
+
+        def download(cfg, token, path):
+            server.end_session()
+            return b"solid x"
+
+        with tempfile.TemporaryDirectory() as d, \
+                patch.object(server, "STATION_DIR", Path(d) / "session"), \
+                patch.object(server, "close_bambu", lambda: None), \
+                patch.object(server, "purge_station_dir", lambda *a: None), \
+                patch.object(server, "logout", lambda cfg, token: None), \
+                patch.object(server, "find_bambu_studio", lambda: "bambu-studio.exe"), \
+                patch.object(server, "approved_requests", lambda cfg, token: [row]), \
+                patch.object(server, "download_model", download), \
+                patch.object(server.subprocess, "Popen", lambda *a, **k: popen_calls.append(a)):
+            server.SESSION.update(token="t-1", user={"name": "A"}, last_activity=0.0)
+            with self.assertRaises(ApiError) as cm:
+                server.do_open({"requestId": "REQ-1"})
+            self.assertEqual(cm.exception.status, 409)  # not 401: must not end a new student's session
+            self.assertFalse((Path(d) / "session").exists())
+            self.assertEqual(popen_calls, [])
+
+
+    def test_bambu_running_handles_german_tasklist(self):
+        # German Windows prints "ausgef\x81hrt" in the OEM code page; that must not crash the check.
+        def out(data):
+            return lambda *a, **k: SimpleNamespace(stdout=data, returncode=0)
+        with patch.object(server.subprocess, "run", out(b"INFO: Es werden keine Aufgaben ausgef\x81hrt.\r\n")):
+            self.assertFalse(server.bambu_running())
+        with patch.object(server.subprocess, "run", out(b"bambu-studio.exe   4242 Console   1  300.000 K\r\n")):
+            self.assertTrue(server.bambu_running())
+
+    def test_idle_tick_survives_errors(self):
+        # One failing check must not stop the 15-minute auto logout for good.
+        def boom():
+            raise RuntimeError("tasklist broke")
+        with patch.object(server, "bambu_running", boom):
+            server.SESSION.update(token="t-2", user={"name": "B"}, last_activity=0.0)
+            try:
+                server.idle_tick()
+            finally:
+                server.SESSION.update(token=None, user=None, last_activity=0.0)
 
 
 if __name__ == "__main__":

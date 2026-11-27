@@ -4,7 +4,7 @@ import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from supabase_api import ApiError, approved_requests, login
+from supabase_api import ApiError, approved_requests, login, logout
 
 FAKE = {"status": 200, "body": {}, "headers": {}}
 
@@ -12,6 +12,7 @@ FAKE = {"status": 200, "body": {}, "headers": {}}
 class _Fake(BaseHTTPRequestHandler):
     def _answer(self):
         FAKE["headers"] = {k.lower(): v for k, v in self.headers.items()}
+        FAKE["path"] = self.path
         n = int(self.headers.get("Content-Length") or 0)
         if n:
             self.rfile.read(n)
@@ -55,6 +56,12 @@ class SupabaseApiTests(unittest.TestCase):
         with self.assertRaises(ApiError) as cm:
             approved_requests(self.cfg, "t")
         self.assertEqual(cm.exception.status, 401)
+
+    def test_logout_is_local(self):
+        # Logging out at the lab PC must not sign the student out of the website on their own devices.
+        FAKE.update(status=204, body={})
+        logout(self.cfg, "t")
+        self.assertEqual(FAKE["path"], "/auth/v1/logout?scope=local")
 
     def test_network_down(self):
         with self.assertRaises(ApiError) as cm:

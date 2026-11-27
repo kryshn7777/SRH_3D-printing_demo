@@ -46,9 +46,11 @@ def find_bambu_studio():
 
 
 def bambu_running() -> bool:
+    # bytes, not text: tasklist writes the OEM code page (e.g. German "ausgef\x81hrt"), which text
+    # decoding with the ANSI code page would choke on
     out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq bambu-studio.exe", "/NH"],
-                         capture_output=True, text=True).stdout
-    return "bambu-studio.exe" in out.lower()
+                         capture_output=True).stdout
+    return b"bambu-studio.exe" in out.lower()
 
 
 def close_bambu() -> None:
@@ -66,16 +68,24 @@ def end_session() -> None:
         logout(CONFIG, token)
 
 
-def idle_watch() -> None:
-    while True:
-        time.sleep(30)
+def idle_tick() -> None:
+    """One auto-logout check. Never raises: a failed check must not stop the watcher for good."""
+    try:
         if not SESSION["token"]:
-            continue
+            return
         running = bambu_running()
         if running:
             SESSION["last_activity"] = time.time()
         elif idle_expired(SESSION["last_activity"], time.time(), running):
             end_session()
+    except Exception as e:
+        print(f"auto-logout check failed: {e!r}")
+
+
+def idle_watch() -> None:
+    while True:
+        time.sleep(30)
+        idle_tick()
 
 
 def require_token() -> str:
@@ -85,8 +95,7 @@ def require_token() -> str:
     return token
 
 
-def current_view() -> list[dict]:
-    token = require_token()
+def current_view(token: str) -> list[dict]:
     rows = approved_requests(CONFIG, token)
     return station_view(rows, set(CONFIG["station_printer_ids"]), datetime.now(timezone.utc))
 
@@ -115,8 +124,9 @@ def do_login(body: dict) -> dict:
 
 
 def do_open(body: dict) -> dict:
+    token = require_token()  # one session for the whole open, even if Log out happens meanwhile
     rid = str(body.get("requestId", ""))
-    row = next((r for r in current_view() if r["id"] == rid), None)
+    row = next((r for r in current_view(token) if r["id"] == rid), None)
     if not row or not row.get("storage_path"):
         raise ApiError(404, "Request not found.")
     if not row["at_station"]:
@@ -124,13 +134,16 @@ def do_open(body: dict) -> dict:
     exe = find_bambu_studio()
     if not exe:
         raise ApiError(500, "Bambu Studio was not found on this PC.")
-    data = download_model(CONFIG, require_token(), row["storage_path"])
-    STATION_DIR.mkdir(parents=True, exist_ok=True)
     target = STATION_DIR / safe_local_name(row["id"], row["file_type"])
-    target.write_bytes(data)
-    subprocess.Popen([exe, str(target)], shell=False,
-                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    SESSION["last_activity"] = time.time()
+    data = download_model(CONFIG, token, row["storage_path"])
+    with LOCK:  # end_session waits for this, and a session that ended during the download gets nothing
+        if SESSION["token"] != token:
+            raise ApiError(409, "Your session ended. Please log in again.")
+        STATION_DIR.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+        subprocess.Popen([exe, str(target)], shell=False,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        SESSION["last_activity"] = time.time()
     return {"ok": True}
 
 
@@ -193,7 +206,7 @@ class StationRequestHandler(BaseHTTPRequestHandler):
             })
             return
         if path == "/api/requests":
-            self.run_api(lambda: {"ok": True, "requests": current_view()})
+            self.run_api(lambda: {"ok": True, "requests": current_view(require_token())})
             return
         target = static_path(STATIC_DIR, path)
         if not target:
