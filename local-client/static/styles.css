@@ -547,3 +547,9 @@ body {
   justify-content: space-between;
   align-items: center;
 }
+
+/* Approved-request cards (lab PC list) */
+.request-card { margin-bottom: 0.85rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.print-on { font-size: 1.15rem; font-weight: 800; color: #D54407; }
+.request-card-disabled { opacity: 0.5; filter: grayscale(1); }
+.not-at-station { font-weight: 700; color: #64748B; }

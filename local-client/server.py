@@ -98,7 +98,11 @@ def do_login(body: dict) -> dict:
     password = str(body.get("password", ""))
     if not ident or not password:
         raise ApiError(400, "Enter your matriculation number and password.")
-    token = login(CONFIG, ident, password)["access_token"]
+    try:
+        token = login(CONFIG, ident, password)["access_token"]
+    except ApiError as e:
+        # 401 here means "wrong password", not "session expired": keep the login function's message.
+        raise ApiError(400 if e.status == 401 else e.status, e.message) from None
     try:
         user = profile(CONFIG, token)
     except ApiError:

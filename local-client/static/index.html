@@ -108,9 +108,9 @@
             </div>
           </div>
           <div class="status-card">
-            <div class="status-card-header">Target Workstation</div>
+            <div class="status-card-header">Station</div>
             <div class="status-card-value">
-              Bambu Lab X1-Carbon
+              MakerLab Lab PC
             </div>
           </div>
           <div class="status-card">
@@ -136,7 +136,7 @@
             <div class="card-header">
               <span class="card-overline"></span>
               <h2 class="card-title">Login to Workstation</h2>
-              <p class="card-subtitle">Enter your matriculation number and password to launch Bambu Studio.</p>
+              <p class="card-subtitle">Log in with your 3D-printing account (matriculation number and password).</p>
             </div>
 
             <form id="login-form">
@@ -178,22 +178,10 @@
               </div>
 
               <button type="submit" id="login-btn" class="srh-btn-primary">
-                Login &amp; Verify Access
+                Log in
               </button>
             </form>
 
-            <div class="quick-demo-box">
-              <span style="font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.08em; color: #64748B; font-weight: 600;">
-                1-Click Stakeholder Demo Account
-              </span>
-              <button type="button" id="demo-student-btn" class="quick-demo-btn">
-                <div>
-                  <div style="font-weight: 700;">Anna Müller (1100421)</div>
-                  <div style="font-size: 0.75rem; color: #64748B;">B.Eng. Applied Mechatronics • Approved Request PR-001</div>
-                </div>
-                <span style="font-size: 1.1rem; color: #1662F3;">→</span>
-              </button>
-            </div>
           </div>
 
           <!-- ==============================================
@@ -201,83 +189,34 @@
                ============================================== -->
           <div id="view-authenticated" style="display: none;">
             <div class="card-header" style="margin-bottom: 1rem;">
-              <span class="card-overline">Access Granted • Station Unlocked</span>
-              <h2 class="card-title">Welcome to Bambu Studio</h2>
-              <p class="card-subtitle">Your print session has been authenticated and scoped.</p>
+              <span class="card-overline">Station Unlocked</span>
+              <h2 class="card-title">Your approved prints</h2>
+              <p class="card-subtitle">Open a model, then choose the printer shown on its card in Bambu Studio.</p>
             </div>
 
-            <!-- Student Identity Banner -->
             <div class="student-badge-banner">
-              <div class="student-avatar" id="auth-avatar">AM</div>
+              <div class="student-avatar" id="auth-avatar"></div>
               <div style="flex: 1;">
-                <div class="student-info-name" id="auth-student-name">Anna Müller</div>
-                <div class="student-info-meta">
-                  Matriculation: <strong id="auth-matriculation">1100421</strong> • <span id="auth-department">B.Eng. Applied Mechatronic Systems</span>
-                </div>
+                <div class="student-info-name" id="auth-student-name"></div>
+                <div class="student-info-meta">Matriculation: <strong id="auth-matriculation"></strong></div>
               </div>
             </div>
 
-            <!-- Authorized 3D Model Card -->
-            <div class="model-summary-box">
-              <div class="model-title-row">
-                <div class="model-filename">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#D54407" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
-                    <polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline>
-                    <line x1="12" y1="22.08" x2="12" y2="12"></line>
-                  </svg>
-                  <span id="auth-model-name">EV hood final.stl</span>
-                </div>
-                <span class="verified-tag">✓ Approved</span>
-              </div>
+            <div id="request-list"></div>
 
-              <div class="model-meta-row">
-                <div class="meta-item">
-                  <span class="meta-label">Request ID:</span>
-                  <span class="meta-value" id="auth-request-id">PR-001</span>
-                </div>
-                <div class="meta-item">
-                  <span class="meta-label">Assigned Workstation:</span>
-                  <span class="meta-value" id="auth-printer">Bambu Lab X1-Carbon</span>
-                </div>
-                <div class="meta-item">
-                  <span class="meta-label">File Size:</span>
-                  <span class="meta-value" id="auth-file-size">2.65 MB</span>
-                </div>
-                <div class="meta-item">
-                  <span class="meta-label">Authorized Approver:</span>
-                  <span class="meta-value" id="auth-approver">Ajinkya Keskar</span>
-                </div>
-                <div class="meta-item" style="border-top: 1px dashed #E2E8F0; padding-top: 0.35rem; font-family: monospace; font-size: 0.6875rem;">
-                  <span class="meta-label">SHA-256:</span>
-                  <span class="meta-value" id="auth-sha256" style="word-break: break-all; max-width: 240px;">Verifying...</span>
-                </div>
-              </div>
-            </div>
-
-            <!-- Primary Action: Launch Bambu Studio -->
-            <button type="button" id="launch-bambu-btn" class="srh-btn-primary" style="display: flex; gap: 0.5rem; font-size: 1.05rem;">
-              <span>🚀</span>
-              <span>Launch Bambu Studio</span>
-            </button>
-
-            <!-- Launch Feedback Status -->
             <div id="launch-status-box" style="margin-top: 0.75rem; text-align: center; font-size: 0.8125rem; font-weight: 600; display: none;"></div>
 
-            <!-- Zero-Residue Security Callout -->
             <div class="security-callout">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0; margin-top: 1px;">
                 <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
               </svg>
               <div>
-                <strong>Zero-Trust Sandboxing Active:</strong> Only files scoped to matriculation <span id="callout-matriculation">1100421</span> are accessible. On logout, temporary workstation cache is purged.
+                <strong>Shared lab PC:</strong> when you log out, or 15 minutes after Bambu Studio closes, Bambu Studio is closed, the downloaded model is deleted and you are logged out.
               </div>
             </div>
 
             <div style="margin-top: 1.25rem;">
-              <button type="button" id="logout-btn" class="srh-btn-secondary">
-                End Session &amp; Secure Purge
-              </button>
+              <button type="button" id="logout-btn" class="srh-btn-secondary">Log out</button>
             </div>
           </div>
 
@@ -304,177 +243,165 @@
        4. CLIENT CONTROLLER SCRIPT
        =================================================================== -->
   <script>
+    // Every value from the server is inserted with textContent: titles and file names are typed by students.
     const el = (id) => document.getElementById(id);
+    const node = (tag, cls, text) => {
+      const n = document.createElement(tag);
+      if (cls) n.className = cls;
+      if (text != null) n.textContent = text;
+      return n;
+    };
 
-    // Elements
     const viewLogin = el('view-login');
     const viewAuth = el('view-authenticated');
     const loginForm = el('login-form');
     const matriculationInput = el('matriculation-input');
     const passwordInput = el('password-input');
     const loginBtn = el('login-btn');
-    const demoStudentBtn = el('demo-student-btn');
-    const togglePasswordBtn = el('toggle-password');
     const alertBox = el('alert-box');
-    const launchBambuBtn = el('launch-bambu-btn');
-    const launchStatusBox = el('launch-status-box');
-    const logoutBtn = el('logout-btn');
+    const statusBox = el('launch-status-box');
     const statusBambuLabel = el('status-bambu-label');
-
-    let currentSession = null;
+    let loggedIn = false;
 
     function showAlert(msg, isError = true) {
       alertBox.textContent = msg;
       alertBox.className = 'alert-box ' + (isError ? 'alert-error' : 'alert-success');
       alertBox.style.display = 'flex';
-      setTimeout(() => {
-        alertBox.style.display = 'none';
-      }, 5000);
+      setTimeout(() => { alertBox.style.display = 'none'; }, 6000);
     }
 
-    // Toggle password visibility
-    togglePasswordBtn.addEventListener('click', () => {
-      const isPwd = passwordInput.type === 'password';
-      passwordInput.type = isPwd ? 'text' : 'password';
-      togglePasswordBtn.style.color = isPwd ? '#D54407' : '#575756';
-    });
-
-    // Populate quick demo student
-    demoStudentBtn.addEventListener('click', () => {
-      matriculationInput.value = '1100421';
-      passwordInput.value = 'password123';
-      loginForm.dispatchEvent(new Event('submit'));
-    });
-
-    // Fetch initial status from local backend
-    async function checkStatus() {
-      try {
-        const res = await fetch('/api/status');
-        const data = await res.json();
-        if (data.bambu_detected) {
-          statusBambuLabel.innerHTML = '<span style="color: #10B981;">●</span> Bambu Studio Ready';
-        } else {
-          statusBambuLabel.innerHTML = '<span style="color: #F59E0B;">▲</span> Bambu Studio Not Found';
-        }
-      } catch (err) {
-        statusBambuLabel.innerHTML = '<span style="color: #EF4444;">●</span> Local Backend Offline';
-      }
+    function showStatus(msg, isError) {
+      statusBox.textContent = msg;
+      statusBox.style.color = isError ? '#B91C1C' : '#15803D';
+      statusBox.style.display = 'block';
     }
 
-    // Handle Login
-    loginForm.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const matriculation = matriculationInput.value.trim();
-      const password = passwordInput.value.trim();
-
-      if (!matriculation || !password) {
-        showAlert('Please fill in both matriculation number and password.');
-        return;
-      }
-
-      loginBtn.disabled = true;
-      loginBtn.textContent = 'Verifying with MakerLab Gateway…';
-
+    async function api(method, path, body) {
+      const opts = method === 'POST'
+        ? { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }
+        : {};
+      let res, data;
       try {
-        const res = await fetch('/api/login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ matriculationNumber: matriculation, password: password })
-        });
-
-        const data = await res.json();
-        loginBtn.disabled = false;
-        loginBtn.textContent = 'Login & Verify Access';
-
-        if (!data.ok) {
-          showAlert(data.error || 'Authentication failed.');
-          return;
-        }
-
-        currentSession = data;
-        renderAuthenticatedView(data);
+        res = await fetch(path, opts);
+        data = await res.json();
       } catch (err) {
-        loginBtn.disabled = false;
-        loginBtn.textContent = 'Login & Verify Access';
-        showAlert('Cannot connect to local gateway server: ' + err.message);
+        return { status: 0, data: { ok: false, error: 'The station service is not running.' } };
       }
-    });
-
-    function renderAuthenticatedView(session) {
-      el('auth-student-name').textContent = session.user.name;
-      el('auth-matriculation').textContent = session.user.matriculationNumber;
-      el('auth-department').textContent = session.user.department;
-      el('callout-matriculation').textContent = session.user.matriculationNumber;
-
-      const initials = session.user.name.split(' ').map(n => n[0]).join('').slice(0, 2);
-      el('auth-avatar').textContent = initials;
-
-      el('auth-request-id').textContent = session.print_request.id;
-      el('auth-printer').textContent = session.print_request.printer_assigned;
-      el('auth-approver').textContent = session.print_request.approver;
-
-      el('auth-model-name').textContent = session.authorized_file.filename;
-      el('auth-file-size').textContent = session.authorized_file.size_mb + ' MB';
-      el('auth-sha256').textContent = session.authorized_file.sha256
-        ? session.authorized_file.sha256.slice(0, 32) + '…'
-        : 'SHA-256 Validated';
-
-      viewLogin.style.display = 'none';
-      viewAuth.style.display = 'block';
-      launchStatusBox.style.display = 'none';
+      if (res.status === 401 && loggedIn) showLogin('Your session ended. Please log in again.');
+      return { status: res.status, data };
     }
 
-    // Handle Bambu Studio Launch
-    launchBambuBtn.addEventListener('click', async () => {
-      launchBambuBtn.disabled = true;
-      launchBambuBtn.innerHTML = '<span>⏳</span><span>Opening in Bambu Studio...</span>';
-
-      try {
-        const res = await fetch('/api/launch-bambu', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' }
-        });
-
-        const data = await res.json();
-        launchBambuBtn.disabled = false;
-        launchBambuBtn.innerHTML = '<span>🚀</span><span>Launch Bambu Studio</span>';
-
-        if (data.ok) {
-          launchStatusBox.style.display = 'block';
-          launchStatusBox.style.color = '#15803D';
-          launchStatusBox.innerHTML = `✓ Bambu Studio running (Process PID: ${data.pid}) with model <strong>${currentSession.authorized_file.filename}</strong>`;
-        } else {
-          launchStatusBox.style.display = 'block';
-          launchStatusBox.style.color = '#B91C1C';
-          launchStatusBox.textContent = 'Launch Error: ' + (data.error || 'Failed to start Bambu Studio.');
-        }
-      } catch (err) {
-        launchBambuBtn.disabled = false;
-        launchBambuBtn.innerHTML = '<span>🚀</span><span>Launch Bambu Studio</span>';
-        launchStatusBox.style.display = 'block';
-        launchStatusBox.style.color = '#B91C1C';
-        launchStatusBox.textContent = 'Communication error: ' + err.message;
-      }
-    });
-
-    // Handle Logout / Secure Purge
-    logoutBtn.addEventListener('click', async () => {
-      try {
-        await fetch('/api/logout', { method: 'POST' });
-      } catch (err) {
-        // ignore
-      }
-
-      currentSession = null;
-      matriculationInput.value = '';
+    function showLogin(message) {
+      loggedIn = false;
+      el('request-list').replaceChildren();
+      statusBox.style.display = 'none';
       passwordInput.value = '';
       viewAuth.style.display = 'none';
       viewLogin.style.display = 'block';
-      showAlert('Session ended. Local cache shredded and purged.', false);
+      if (message) showAlert(message, false);
+    }
+
+    function showStation(user) {
+      loggedIn = true;
+      el('auth-student-name').textContent = user.name;
+      el('auth-matriculation').textContent = user.matriculation_number || '';
+      el('auth-avatar').textContent = user.name.split(' ').map((n) => n[0] || '').join('').slice(0, 2).toUpperCase();
+      matriculationInput.value = '';
+      passwordInput.value = '';
+      viewLogin.style.display = 'none';
+      viewAuth.style.display = 'block';
+      loadRequests();
+    }
+
+    async function loadRequests() {
+      const box = el('request-list');
+      const { data } = await api('GET', '/api/requests');
+      if (!loggedIn) return;
+      box.replaceChildren();
+      if (!data.ok) {
+        box.append(node('p', 'card-subtitle', data.error || 'Could not load your requests.'));
+        return;
+      }
+      if (!data.requests.length) {
+        box.append(node('p', 'card-subtitle', 'You have no approved print requests.'));
+        return;
+      }
+      for (const r of data.requests) {
+        const card = node('div', 'model-summary-box request-card' + (r.at_station ? '' : ' request-card-disabled'));
+        card.append(node('div', 'model-filename', r.project_title));
+        card.append(node('div', 'meta-item', `${r.file_name} • ${r.material}`));
+        card.append(node('div', 'print-on', `Print on: ${r.printer_name}`));
+        if (r.at_station) {
+          const btn = node('button', 'srh-btn-primary', 'Open in Bambu Studio');
+          btn.type = 'button';
+          btn.addEventListener('click', () => openRequest(r, btn));
+          card.append(btn);
+        } else {
+          card.append(node('div', 'not-at-station', 'Not at this station'));
+        }
+        box.append(card);
+      }
+    }
+
+    async function openRequest(r, btn) {
+      btn.disabled = true;
+      btn.textContent = 'Downloading and opening…';
+      const { data } = await api('POST', '/api/open', { requestId: r.id });
+      btn.disabled = false;
+      btn.textContent = 'Open in Bambu Studio';
+      if (data.ok) showStatus(`Opened in Bambu Studio. Print on: ${r.printer_name}`, false);
+      else if (loggedIn) showStatus(data.error || 'Could not open the model.', true);
+    }
+
+    el('toggle-password').addEventListener('click', (e) => {
+      const isPwd = passwordInput.type === 'password';
+      passwordInput.type = isPwd ? 'text' : 'password';
+      e.currentTarget.style.color = isPwd ? '#D54407' : '#575756';
     });
 
-    // Check status on load
+    loginForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const matriculation = matriculationInput.value.trim();
+      const password = passwordInput.value;
+      if (!matriculation || !password) {
+        showAlert('Enter your matriculation number and password.');
+        return;
+      }
+      loginBtn.disabled = true;
+      loginBtn.textContent = 'Checking…';
+      const { data } = await api('POST', '/api/login', { matriculationNumber: matriculation, password });
+      loginBtn.disabled = false;
+      loginBtn.textContent = 'Log in';
+      if (!data.ok) {
+        showAlert(data.error || 'Login failed.');
+        return;
+      }
+      showStation(data.user);
+    });
+
+    el('logout-btn').addEventListener('click', async () => {
+      await api('POST', '/api/logout');
+      showLogin('Logged out. Bambu Studio was closed and your model was deleted from this PC.');
+    });
+
+    async function checkStatus() {
+      const { status, data } = await api('GET', '/api/status');
+      if (status === 0) {
+        statusBambuLabel.textContent = 'Station service offline';
+        return;
+      }
+      statusBambuLabel.textContent = data.bambu_detected ? 'Bambu Studio ready' : 'Bambu Studio not found';
+      if (!data.configured) {
+        loginForm.style.display = 'none';
+        viewLogin.querySelector('.card-subtitle').textContent = 'This station is not configured';
+        return;
+      }
+      if (data.logged_in && !loggedIn) showStation(data.user);
+      if (!data.logged_in && loggedIn) showLogin('Your session ended. Please log in again.');
+    }
+
     checkStatus();
+    setInterval(checkStatus, 30000);
   </script>
 </body>
 </html>

@@ -1,55 +1,58 @@
-# SRH Berlin MakerLab — Bambu Studio Station Gateway (Secondary Client)
+# SRH Berlin MakerLab: Lab PC Client
 
-A secondary local desktop GUI client designed for MakerLab workstations. It mirrors the official **SRH University Berlin 3D Printing System** interface, authenticates students via their matriculation number, scopes access exclusively to their authorized CAD model, and directly launches **Bambu Studio** (`bambu-studio.exe`) with the model loaded into the build plate.
+Runs on the university lab PC that is connected to the Bambu printers. A student logs in with
+their 3D-printing account (the same matriculation number and password as the website), sees their
+approved print requests and opens the model in **Bambu Studio** with one click.
 
----
+Python 3 standard library only. Nothing else to install.
 
-## Quick Start (1-Click Launch)
+## Set up the lab PC (once)
 
-Simply double-click:
-```bat
-local-client\run_client.bat
-```
-This automatically:
-1. Starts the lightweight local server on `http://127.0.0.1:5175`.
-2. Opens a dedicated native application window (Edge/Chrome App Mode, with zero browser address bars).
-3. Connects to the local Bambu Studio installation at `C:\Program Files\Bambu Studio\bambu-studio.exe`.
+1. Install Python 3 and Bambu Studio (default install folder). Add the 5 printers in Bambu Studio.
+2. Copy `config.example.json` to `config.json` and fill it in:
+   - `supabase_url`, `supabase_anon_key`: Supabase > Project Settings > API (both are public values).
+   - `station_printer_ids`: the IDs of the printers connected to this PC
+     (Supabase > Table Editor > `printers` > column `id`).
+   No passwords or secret keys go into this file.
+3. Double-click `run_client.bat`. It starts the local server on `http://127.0.0.1:5175` and opens
+   the station window (Edge or Chrome app mode).
 
-*Alternative manual start:*
+If `config.json` is missing, the window shows "This station is not configured".
+
+## What a student does
+
+1. Logs in with matriculation number and password.
+2. Sees every approved request whose access has not expired or been revoked. Each card says
+   **Print on: <printer name>**. Requests for printers that are not at this PC are greyed out
+   ("Not at this station").
+3. Clicks **Open in Bambu Studio**. The model is downloaded into the station folder and Bambu Studio
+   opens with it. In Bambu Studio they pick the printer named on the card and print.
+4. Logs out.
+
+## What is cleaned up
+
+On **Log out**, on a fresh login, when the session expires, and automatically **15 minutes after
+Bambu Studio has closed** (or 15 minutes after login if nothing was opened):
+
+- Bambu Studio is closed.
+- The station folder `%LOCALAPPDATA%\SRH-3DP\session\` is deleted.
+- The session is revoked at Supabase. Tokens are never written to disk.
+
+The station folder is also deleted every time the server starts.
+
+**Known limit:** Bambu Studio's own recent-files list, auto-backups and anything the student saves
+elsewhere stay on the PC. How sliced jobs reach the printers (LAN mode, Bambu account, SD card) is
+lab setup, outside this app.
+
+## Security notes
+
+- The server listens on `127.0.0.1` only and answers only its own window: wrong `Host` or `Origin`,
+  or a POST that is not JSON, gets 403. It cannot be framed by other sites.
+- Files come from the `files` edge function with the student's own token, so the student can only
+  download their own models. The BST-Cloud password never reaches this PC.
+
+## Tests
+
 ```bash
-cd local-client
-python server.py
-# Open http://127.0.0.1:5175 in any browser
+python -m unittest discover -s local-client -p "test_*.py" -v
 ```
-
----
-
-## Stakeholder Demo Workflow
-
-1. **Step 1: Mockup Login Screen**
-   - The station displays the official SRH University stage with the FDM gantry backdrop and curved orange flow ribbon.
-   - Click the **"1-Click Stakeholder Demo Account"** button (`Anna Müller - 1100421`), or manually type matriculation `1100421` and password `password123`.
-   - Click **"Login & Verify Access"**.
-
-2. **Step 2: Authenticated Access & Model Verification**
-   - The workstation unlocks and presents:
-     - Student profile: `Anna Müller` (`1100421`) • *B.Eng. Applied Mechatronics*.
-     - Print Request: `PR-001` • *Approved by Ajinkya Keskar*.
-     - Assigned Workstation: `Bambu Lab X1-Carbon (AMS Station 01)`.
-     - Authorized Model: **`EV hood final.stl`** (2.65 MB, SHA-256 cryptographically verified).
-
-3. **Step 3: Launch Bambu Studio**
-   - Click **"🚀 Launch Bambu Studio"**.
-   - The local client executes `bambu-studio.exe` passing `"EV hood final.stl"` as the CLI argument.
-   - Bambu Studio opens immediately with the EV hood model placed on the virtual build plate!
-   - The GUI displays live confirmation with the running process PID.
-
-4. **Step 4: Zero-Residue Purge on Logout**
-   - Click **"End Session & Secure Purge"**.
-   - The session token is revoked, volatile workstation cache is shredded, and the station resets to the locked login screen for the next student.
-
----
-
-## Security Architecture & Threat Mitigation
-For the complete technical brainstorm on preventing network interception, Insecure Direct Object Reference (IDOR/BOLA) exploits, and multi-tenant lab workstation data leakage, refer to the full architectural document in the project artifacts:
-`bambu_studio_secondary_client_and_security_plan.md`

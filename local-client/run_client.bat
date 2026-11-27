@@ -4,7 +4,7 @@ title SRH MakerLab - Bambu Studio Station Gateway
 
 echo ======================================================================
 echo   SRH Berlin University of Applied Sciences - MakerLab Gateway
-echo   Secondary Software: Bambu Studio Kiosk ^& CAD Access Client
+echo   Lab PC client: approved models into Bambu Studio
 echo ======================================================================
 echo.
 
@@ -44,9 +44,8 @@ start http://127.0.0.1:5175
 :launched
 echo [3/3] Client Running!
 echo.
-echo - Workstation: MakerLab Station 01
-echo - Target Model: EV hood final.stl
-echo - Bambu Studio: C:\Program Files\Bambu Studio\bambu-studio.exe
+echo - Students log in with their 3D-printing account.
+echo - Downloaded models are deleted on logout.
 echo.
 echo Close this window or the app window when finished.
 echo ======================================================================
