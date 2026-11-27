@@ -91,6 +91,7 @@ create table if not exists private.files (
   kind       text not null check (kind in ('models', 'estimates')),
   owner      uuid not null references public.profiles (id) on delete cascade,
   size       bigint not null check (size > 0),
+  stored     boolean not null default false, -- set by confirm_upload once the bytes are on BST-Cloud
   created_at timestamptz not null default now()
 );
 create index if not exists files_owner_idx on private.files (owner, created_at);
@@ -490,7 +491,7 @@ returns boolean language sql stable security definer set search_path = '' as $$
   select p_path is not null
      and split_part(p_path, '/', 1) = p_uid::text
      and exists (select 1 from private.files f
-                 where f.kind = 'models' and f.path = p_path and f.owner = p_uid)
+                 where f.kind = 'models' and f.path = p_path and f.owner = p_uid and f.stored)
 $$;
 
 create or replace function private.valid_estimate_path(p_path text, p_uid uuid)
@@ -498,7 +499,7 @@ returns boolean language sql stable security definer set search_path = '' as $$
   select p_path is not null
      and split_part(p_path, '/', 1) = p_uid::text
      and exists (select 1 from private.files f
-                 where f.kind = 'estimates' and f.path = p_path and f.owner = p_uid)
+                 where f.kind = 'estimates' and f.path = p_path and f.owner = p_uid and f.stored)
 $$;
 
 -- Rebuilds the print estimate from known keys only: {rows, imageName?, slicedFileName?}.
@@ -601,13 +602,20 @@ begin
   return v_path;
 end $$;
 
--- The edge function calls this when storing the bytes failed. Files a request uses stay.
+-- The edge function calls this after the bytes are stored on BST-Cloud; only then is the path
+-- returned to the student, and only stored files can be attached to a request.
+create or replace function public.confirm_upload(p_path text)
+returns void language sql security definer set search_path = '' as $$
+  update private.files f set stored = true
+   where f.path = p_path and f.owner = (select auth.uid())
+$$;
+
+-- The edge function calls this when storing the bytes failed. Stored files never go away this way,
+-- so calling it directly cannot reset the quota while the bytes stay on BST-Cloud.
 create or replace function public.release_upload(p_path text)
 returns void language sql security definer set search_path = '' as $$
   delete from private.files f
-   where f.path = p_path and f.owner = (select auth.uid())
-     and not exists (select 1 from public.print_requests r
-                      where r.storage_path = p_path or r.estimate_image_path = p_path)
+   where f.path = p_path and f.owner = (select auth.uid()) and not f.stored
 $$;
 
 -- Same rule the storage policies had: the owner (an active student) or a professor.
@@ -1035,6 +1043,7 @@ grant execute on function public.create_request(jsonb, boolean, text),
                           public.set_user_active(uuid, boolean)
   to authenticated;
 grant execute on function public.reserve_upload(text, text, bigint),
+                          public.confirm_upload(text),
                           public.release_upload(text),
                           public.can_read_file(text, text)
   to authenticated;

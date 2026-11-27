@@ -92,6 +92,9 @@ async function upload(req: Request, db: SupabaseClient, key: CryptoKey, kind: Ki
     });
     await res.body?.cancel();
     if (res.status !== 201 && res.status !== 204) throw new Error(`PUT ${res.status}`);
+    // Only a confirmed (stored) file counts as uploaded; the path is returned only after this.
+    const { error: confirmError } = await db.rpc('confirm_upload', { p_path: path });
+    if (confirmError) throw new Error(`confirm_upload ${confirmError.code}`);
     return json(req, 200, { path });
   } catch (e) {
     console.error('files: upload failed', e instanceof Error ? e.message : e);

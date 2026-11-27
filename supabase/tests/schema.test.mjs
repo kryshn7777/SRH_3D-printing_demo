@@ -166,10 +166,15 @@ await test('inventory: only lab in-charge writes; staff read', async () => {
 console.log('file rules');
 const reserve = (u, kind, name, size = 1000) =>
   as(u, 'authenticated', 'select public.reserve_upload($1,$2,$3) as p', [kind, name, size]).then((r) => r.rows[0].p);
+const upload = async (u, kind, name, size = 1000) => { // reserve + the files function's confirm after PUT
+  const p = await reserve(u, kind, name, size);
+  await as(u, 'authenticated', 'select public.confirm_upload($1)', [p]);
+  return p;
+};
 const own = (u, f = 'part.stl') => `${u}/${f}`; // a path that was never uploaded
 let s1File;
 await test('reserve_upload gives a path in the own folder', async () => {
-  s1File = await reserve(s1, 'models', 'part.stl');
+  s1File = await upload(s1, 'models', 'part.stl');
   assert.match(s1File, new RegExp(`^${s1}/\\d+-[0-9a-f]{6}-part\\.stl$`));
 });
 await test('reserve_upload sanitises names', async () => {
@@ -212,6 +217,20 @@ await test('release_upload removes only own unattached files', async () => {
   assert.equal(await exists(p), true);
   await as(s1, 'authenticated', 'select public.release_upload($1)', [p]);
   assert.equal(await exists(p), false);
+});
+await test('release_upload cannot remove a stored file (quota stays)', async () => {
+  const p = await upload(s1, 'models', 'kept.stl');
+  await as(s1, 'authenticated', 'select public.release_upload($1)', [p]);
+  assert.equal((await db.query('select 1 from private.files where path = $1', [p])).rows.length, 1);
+});
+await test('confirm_upload only marks the own file', async () => {
+  const p = await reserve(s1, 'models', 'mine.stl');
+  await as(s2, 'authenticated', 'select public.confirm_upload($1)', [p]);
+  assert.equal((await db.query('select stored from private.files where path = $1', [p])).rows[0].stored, false);
+});
+await test('requests need a stored file, not just a reservation', async () => {
+  const p = await reserve(s1, 'models', 'unstored.stl');
+  await rejects(as(s1, 'authenticated', `select public.create_request($1::jsonb)`, [payload(p)]), /upload your 3D model/);
 });
 await test('API roles cannot touch private.files directly', () =>
   rejects(as(s1, 'authenticated', 'select * from private.files'), /permission denied/));
@@ -279,7 +298,7 @@ await test('submit needs a print estimate', async () => {
   await rejects(create(s1, payload(s1File, { estimate: null })), /print estimate/);
   const d = await create(s1, payload(s1File, { estimate: null }), true);
   await rejects(as(s1, 'authenticated', `select public.submit_draft($1)`, [d.rows[0].id]), /print estimate/);
-  const est = await reserve(s1, 'estimates', 'est.png');
+  const est = await upload(s1, 'estimates', 'est.png');
   await create(s1, payload(s1File, { estimate: { rows: [], imageKey: est } }));
 });
 await test('estimate is validated and cleaned', async () => {
@@ -297,7 +316,7 @@ await test('estimate is validated and cleaned', async () => {
   assert.equal(q.rows[0].img, null);
 });
 await test("estimate image must be the student's own png", async () => {
-  const other = await reserve(s2, 'estimates', 'e.png');
+  const other = await upload(s2, 'estimates', 'e.png');
   await rejects(create(s1, payload(s1File, { estimate: { rows: [], imageKey: other } })), /estimate screenshot/);
 });
 await test('release_upload keeps files a request uses', async () => {
