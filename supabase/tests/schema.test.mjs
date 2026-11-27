@@ -163,45 +163,64 @@ await test('inventory: only lab in-charge writes; staff read', async () => {
   assert.ok((await as(prof, 'authenticated', 'select * from public.inventory_items')).rows.length > 0);
 });
 
-console.log('storage rules');
-const own = (u, f = 'part.stl') => `${u}/${f}`;
-const putObj = (u, name) => as(u, 'authenticated',
-  `insert into storage.objects (bucket_id, name, owner_id) values ('models', $1, $2)`, [name, u]);
-const putEst = (u, name) => as(u, 'authenticated',
-  `insert into storage.objects (bucket_id, name, owner_id) values ('estimates', $1, $2)`, [name, u]);
-await test('student can upload into own folder only', async () => {
-  await putObj(s1, own(s1));
-  await rejects(putObj(s1, own(s2)), /row-level security/);
+console.log('file rules');
+const reserve = (u, kind, name, size = 1000) =>
+  as(u, 'authenticated', 'select public.reserve_upload($1,$2,$3) as p', [kind, name, size]).then((r) => r.rows[0].p);
+const own = (u, f = 'part.stl') => `${u}/${f}`; // a path that was never uploaded
+let s1File;
+await test('reserve_upload gives a path in the own folder', async () => {
+  s1File = await reserve(s1, 'models', 'part.stl');
+  assert.match(s1File, new RegExp(`^${s1}/\\d+-[0-9a-f]{6}-part\\.stl$`));
 });
-await test('wrong extension / path tricks rejected', async () => {
-  await rejects(putObj(s1, own(s1, 'virus.exe')), /row-level security/);
-  await rejects(putObj(s1, `${s1}/../${s2}/x.stl`), /row-level security/);
-  await rejects(putObj(s1, `${s1}/sub/x.stl`), /row-level security/);
+await test('reserve_upload sanitises names', async () => {
+  assert.match(await reserve(s1, 'models', 'EV hood final.stl'), /-EV_hood_final\.stl$/);
+  assert.match(await reserve(s1, 'models', 'Ölwanne.STL'), /-_lwanne\.stl$/);
+  assert.equal((await reserve(s1, 'models', '../../x.stl')).split('/').length, 2);
 });
-await test('staff cannot upload; professor can read all, other students cannot', async () => {
-  await rejects(putObj(prof, own(prof)), /row-level security/);
-  const r = await as(prof, 'authenticated', `select name from storage.objects where bucket_id = 'models'`);
-  assert.equal(r.rows.length, 1);
-  assert.equal((await as(s2, 'authenticated', `select name from storage.objects`)).rows.length, 0);
+await test('type and size limits', async () => {
+  await rejects(reserve(s1, 'models', 'virus.exe'), /File type not allowed/);
+  await rejects(reserve(s1, 'estimates', 'e.jpg'), /File type not allowed/);
+  await rejects(reserve(s1, 'models', 'big.stl', 52428801), /File is too large/);
+  await rejects(reserve(s1, 'estimates', 'e.png', 5242881), /File is too large/);
 });
+await test('staff cannot upload', () => rejects(reserve(prof, 'models', 'p.stl'), /Only students/));
+
+const s4 = await signUp('s4@srh-berlin.de', student(7, '100000017'));
+await confirm(s4);
 await test('upload quota: 20 per hour', async () => {
-  for (let i = 0; i < 20; i++) await putObj(s2, own(s2, `f${i}.stl`));
-  await rejects(putObj(s2, own(s2, 'one-too-many.stl')), /row-level security/);
+  for (let i = 0; i < 20; i++) await reserve(s4, 'models', `f${i}.stl`);
+  await rejects(reserve(s4, 'models', 'one-too-many.stl'), /Upload limit reached/);
 });
 
 const s3 = await signUp('s3@srh-berlin.de', student(6, '100000016'));
 await confirm(s3);
 await test('upload quota: 150 MB total per user', async () => {
-  await db.query(`insert into storage.objects (bucket_id, name, owner_id, created_at, metadata)
-                  values ('models', $1, $2, now() - interval '3 hours', '{"size": 157286400}')`, [own(s3, 'old-big.stl'), s3]);
-  await rejects(putObj(s3, own(s3, 'next.stl')), /row-level security/);
+  await db.query(`insert into private.files (path, kind, owner, size, created_at)
+                  values ($1, 'models', $2, 157286400, now() - interval '3 hours')`, [own(s3, 'old-big.stl'), s3]);
+  await rejects(reserve(s3, 'models', 'next.stl'), /Upload limit reached/);
 });
+await test('can_read_file: owner and professor only', async () => {
+  const p = await reserve(s1, 'models', 'r.stl');
+  const can = async (u) => (await as(u, 'authenticated', 'select public.can_read_file($1,$2) as ok', ['models', p])).rows[0].ok;
+  assert.deepEqual([await can(s1), await can(prof), await can(s2), await can(lab)], [true, true, false, false]);
+  assert.equal((await as(s1, 'authenticated', 'select public.can_read_file($1,$2) as ok', ['estimates', p])).rows[0].ok, false);
+});
+await test('release_upload removes only own unattached files', async () => {
+  const exists = async (p) => (await db.query('select 1 from private.files where path = $1', [p])).rows.length === 1;
+  const p = await reserve(s1, 'models', 'gone.stl');
+  await as(s2, 'authenticated', 'select public.release_upload($1)', [p]);
+  assert.equal(await exists(p), true);
+  await as(s1, 'authenticated', 'select public.release_upload($1)', [p]);
+  assert.equal(await exists(p), false);
+});
+await test('API roles cannot touch private.files directly', () =>
+  rejects(as(s1, 'authenticated', 'select * from private.files'), /permission denied/));
 
 console.log('request workflow');
 let reqId;
 await test('student submits a request (needs a real uploaded file)', async () => {
   await rejects(as(s1, 'authenticated', `select public.create_request($1::jsonb)`, [payload(own(s1, 'missing.stl'))]), /upload your 3D model/);
-  const r = await as(s1, 'authenticated', `select (public.create_request($1::jsonb)).id as id`, [payload(own(s1))]);
+  const r = await as(s1, 'authenticated', `select (public.create_request($1::jsonb)).id as id`, [payload(s1File)]);
   reqId = r.rows[0].id;
   assert.match(reqId, /^PR-\d{3}$/);
 });
@@ -247,7 +266,7 @@ await test('revoke needs the approver and a reason', async () => {
   assert.equal(g.rows[0].revoked_reason, 'safety');
 });
 await test('draft can be submitted later; other students cannot touch it', async () => {
-  const d = await as(s1, 'authenticated', `select (public.create_request($1::jsonb, true)).id as id`, [payload(own(s1))]);
+  const d = await as(s1, 'authenticated', `select (public.create_request($1::jsonb, true)).id as id`, [payload(s1File)]);
   await rejects(as(s2, 'authenticated', `select public.submit_draft($1)`, [d.rows[0].id]), /own draft/);
   const r = await as(s1, 'authenticated', `select (public.submit_draft($1)).status as s`, [d.rows[0].id]);
   assert.equal(r.rows[0].s, 'PENDING_PROFESSOR_APPROVAL');
@@ -257,19 +276,19 @@ console.log('print estimate');
 const create = (u, p, draft = false) =>
   as(u, 'authenticated', `select (public.create_request($1::jsonb, $2)).id as id`, [p, draft]);
 await test('submit needs a print estimate', async () => {
-  await rejects(create(s1, payload(own(s1), { estimate: null })), /print estimate/);
-  const d = await create(s1, payload(own(s1), { estimate: null }), true);
+  await rejects(create(s1, payload(s1File, { estimate: null })), /print estimate/);
+  const d = await create(s1, payload(s1File, { estimate: null }), true);
   await rejects(as(s1, 'authenticated', `select public.submit_draft($1)`, [d.rows[0].id]), /print estimate/);
-  await putEst(s1, own(s1, 'est.png'));
-  await create(s1, payload(own(s1), { estimate: { rows: [], imageKey: own(s1, 'est.png') } }));
+  const est = await reserve(s1, 'estimates', 'est.png');
+  await create(s1, payload(s1File, { estimate: { rows: [], imageKey: est } }));
 });
 await test('estimate is validated and cleaned', async () => {
   const row = { label: 'Total time', value: '1m', source: 'FILE' };
-  const bad = (estimate) => rejects(create(s1, payload(own(s1), { estimate })), /Invalid print estimate/);
+  const bad = (estimate) => rejects(create(s1, payload(s1File, { estimate })), /Invalid print estimate/);
   await bad({ rows: Array.from({ length: 201 }, () => row) });
   await bad({ rows: [{ ...row, value: 'x'.repeat(81) }] });
   await bad({ rows: [{ ...row, source: 'X' }] });
-  const r = await create(s1, payload(own(s1), { estimate: { rows: [{ ...row, x: 1 }], imageName: 'shot.png', evil: 'y' } }));
+  const r = await create(s1, payload(s1File, { estimate: { rows: [{ ...row, x: 1 }], imageName: 'shot.png', evil: 'y' } }));
   const q = await as(s1, 'authenticated',
     `select estimate->'rows'->0 ? 'x' as has, estimate ? 'evil' as evil, estimate_image_path as img from public.print_requests where id = $1`,
     [r.rows[0].id]);
@@ -278,15 +297,12 @@ await test('estimate is validated and cleaned', async () => {
   assert.equal(q.rows[0].img, null);
 });
 await test("estimate image must be the student's own png", async () => {
-  await rejects(putEst(s1, own(s1, 'e.jpg')), /row-level security/);
-  await rejects(putEst(s1, own(s2, 'e.png')), /row-level security/);
-  await rejects(create(s1, payload(own(s1), { estimate: { rows: [], imageKey: own(s2, 'e.png') } })), /estimate screenshot/);
+  const other = await reserve(s2, 'estimates', 'e.png');
+  await rejects(create(s1, payload(s1File, { estimate: { rows: [], imageKey: other } })), /estimate screenshot/);
 });
-await test('professor reads estimate images; other students cannot', async () => {
-  await rejects(putEst(prof, own(prof, 'e.png')), /row-level security/);
-  const r = await as(prof, 'authenticated', `select name from storage.objects where bucket_id = 'estimates'`);
-  assert.equal(r.rows.length, 1);
-  assert.equal((await as(s2, 'authenticated', `select name from storage.objects where bucket_id = 'estimates'`)).rows.length, 0);
+await test('release_upload keeps files a request uses', async () => {
+  await as(s1, 'authenticated', 'select public.release_upload($1)', [s1File]);
+  assert.equal((await db.query('select 1 from private.files where path = $1', [s1File])).rows.length, 1);
 });
 
 console.log('abuse protection');

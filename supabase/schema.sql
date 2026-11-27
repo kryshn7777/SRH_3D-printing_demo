@@ -84,6 +84,17 @@ create table if not exists private.rate_limits (
   primary key (key, bucket)
 );
 
+-- Uploaded files. The bytes live (encrypted) on BST-Cloud, written by the "files" edge function;
+-- this table is the record of who owns what, and what the quota counts.
+create table if not exists private.files (
+  path       text primary key check (char_length(path) <= 300),
+  kind       text not null check (kind in ('models', 'estimates')),
+  owner      uuid not null references public.profiles (id) on delete cascade,
+  size       bigint not null check (size > 0),
+  created_at timestamptz not null default now()
+);
+create index if not exists files_owner_idx on private.files (owner, created_at);
+
 create or replace function private.user_role()
 returns text language sql stable security definer set search_path = '' as $$
   select p.role from public.profiles p where p.id = (select auth.uid()) and p.active
@@ -478,16 +489,16 @@ create or replace function private.valid_model_path(p_path text, p_uid uuid)
 returns boolean language sql stable security definer set search_path = '' as $$
   select p_path is not null
      and split_part(p_path, '/', 1) = p_uid::text
-     and exists (select 1 from storage.objects o
-                 where o.bucket_id = 'models' and o.name = p_path and o.owner_id = p_uid::text)
+     and exists (select 1 from private.files f
+                 where f.kind = 'models' and f.path = p_path and f.owner = p_uid)
 $$;
 
 create or replace function private.valid_estimate_path(p_path text, p_uid uuid)
 returns boolean language sql stable security definer set search_path = '' as $$
   select p_path is not null
      and split_part(p_path, '/', 1) = p_uid::text
-     and exists (select 1 from storage.objects o
-                 where o.bucket_id = 'estimates' and o.name = p_path and o.owner_id = p_uid::text)
+     and exists (select 1 from private.files f
+                 where f.kind = 'estimates' and f.path = p_path and f.owner = p_uid)
 $$;
 
 -- Rebuilds the print estimate from known keys only: {rows, imageName?, slicedFileName?}.
@@ -544,14 +555,68 @@ begin
 end
 $$;
 
--- Upload quota: at most 20 files per hour and 150 MB in total per user. (A policy cannot
--- query its own table, hence a SECURITY DEFINER helper.)
+-- Upload quota: at most 20 files per hour and 150 MB in total per user.
 create or replace function private.upload_quota_ok()
 returns boolean language sql stable security definer set search_path = '' as $$
-  select count(*) filter (where o.created_at > now() - interval '1 hour') < 20
-     and coalesce(sum(coalesce((o.metadata ->> 'size')::bigint, 0)), 0) < 157286400
-    from storage.objects o
-   where o.bucket_id in ('models', 'estimates') and o.owner_id = (select auth.uid())::text
+  select count(*) filter (where f.created_at > now() - interval '1 hour') < 20
+     and coalesce(sum(f.size), 0) < 157286400
+    from private.files f
+   where f.owner = (select auth.uid())
+$$;
+
+-- Called by the "files" edge function with the student's own JWT, before it stores the bytes.
+-- Checks role, type, size and quota, records the file and returns its path:
+-- <user-id>/<epoch-ms>-<6 hex>-<safe name>.<ext>
+create or replace function public.reserve_upload(p_kind text, p_file_name text, p_size bigint)
+returns text language plpgsql security definer set search_path = '' as $$
+declare
+  v_uid  uuid := (select auth.uid());
+  v_ext  text := lower(substring(coalesce(p_file_name, '') from '\.([A-Za-z0-9]+)$'));
+  v_max  bigint := case p_kind when 'models' then 52428800 else 5242880 end;
+  v_base text;
+  v_path text;
+begin
+  if not (select private.is_student()) then
+    raise exception 'Only students can upload files.' using errcode = '42501';
+  end if;
+  if not ((p_kind = 'models' and v_ext in ('stl', '3mf', 'obj')) or (p_kind = 'estimates' and v_ext = 'png')) then
+    raise exception 'File type not allowed.' using errcode = '22023';
+  end if;
+  if p_size is null or p_size < 1 then
+    raise exception 'File is empty.' using errcode = '22023';
+  end if;
+  if p_size > v_max then
+    raise exception 'File is too large.' using errcode = '22023';
+  end if;
+  -- one upload at a time per user, so parallel calls cannot both pass the quota check
+  perform pg_advisory_xact_lock(hashtext('upload:' || v_uid::text));
+  if not (select private.upload_quota_ok()) then
+    raise exception 'Upload limit reached (20 per hour, 150 MB in total).' using errcode = 'P0429';
+  end if;
+  v_base := left(regexp_replace(regexp_replace(p_file_name, '\.[^.]*$', ''), '[^A-Za-z0-9._-]+', '_', 'g'), 60);
+  if v_base = '' then v_base := 'model'; end if;
+  v_path := v_uid::text || '/' || (extract(epoch from clock_timestamp()) * 1000)::bigint
+            || '-' || substr(md5(random()::text), 1, 6) || '-' || v_base || '.' || v_ext;
+  insert into private.files (path, kind, owner, size) values (v_path, p_kind, v_uid, p_size);
+  return v_path;
+end $$;
+
+-- The edge function calls this when storing the bytes failed. Files a request uses stay.
+create or replace function public.release_upload(p_path text)
+returns void language sql security definer set search_path = '' as $$
+  delete from private.files f
+   where f.path = p_path and f.owner = (select auth.uid())
+     and not exists (select 1 from public.print_requests r
+                      where r.storage_path = p_path or r.estimate_image_path = p_path)
+$$;
+
+-- Same rule the storage policies had: the owner (an active student) or a professor.
+create or replace function public.can_read_file(p_kind text, p_path text)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from private.files f
+                  where f.path = p_path and f.kind = p_kind
+                    and ((f.owner = (select auth.uid()) and (select private.is_student()))
+                         or (select private.is_professor())))
 $$;
 
 create or replace function public.create_request(
@@ -969,6 +1034,10 @@ grant execute on function public.create_request(jsonb, boolean, text),
                           public.revoke_access(text, text),
                           public.set_user_active(uuid, boolean)
   to authenticated;
+grant execute on function public.reserve_upload(text, text, bigint),
+                          public.release_upload(text),
+                          public.can_read_file(text, text)
+  to authenticated;
 grant execute on function public.login_guard_hit(text, interval),
                           public.login_guard_release(text, interval)
   to service_role;
@@ -981,56 +1050,14 @@ alter default privileges in schema public revoke all on functions from public, a
 grant all on all tables in schema public to service_role;
 
 -- ---------------------------------------------------------------------
--- 11. Storage: private bucket for 3D models
+-- 11. Files: stored encrypted on BST-Cloud by the "files" edge function
 -- ---------------------------------------------------------------------
-insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-values ('models', 'models', false, 52428800, array['application/octet-stream'])
-on conflict (id) do update
-  set public = false, file_size_limit = 52428800, allowed_mime_types = array['application/octet-stream'];
-
-drop policy if exists models_insert on storage.objects;
-drop policy if exists models_select on storage.objects;
-
--- Students may add files only inside their own folder, only .stl/.3mf/.obj,
--- and at most 20 uploads per hour. Nobody can update or delete through the API.
-create policy models_insert on storage.objects for insert to authenticated
-  with check (
-    bucket_id = 'models'
-    and (select private.is_student())
-    and split_part(name, '/', 1) = (select auth.uid())::text
-    and name ~* '^[0-9a-f-]{36}/[A-Za-z0-9._-]{1,120}\.(stl|3mf|obj)$'
-    and (select private.upload_quota_ok())
-  );
-
-create policy models_select on storage.objects for select to authenticated
-  using (
-    bucket_id = 'models'
-    and (split_part(name, '/', 1) = (select auth.uid())::text or (select private.is_professor()))
-  );
-
--- Print estimate screenshots (PNG, <= 5 MB), same rules as models.
-insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-values ('estimates', 'estimates', false, 5242880, array['image/png'])
-on conflict (id) do update
-  set public = false, file_size_limit = 5242880, allowed_mime_types = array['image/png'];
-
+-- Supabase Storage is no longer used. Projects set up before 2026-11-27 lose the old upload/read
+-- policies here; nothing may write to the old buckets through the API any more.
+drop policy if exists models_insert    on storage.objects;
+drop policy if exists models_select    on storage.objects;
 drop policy if exists estimates_insert on storage.objects;
 drop policy if exists estimates_select on storage.objects;
-
-create policy estimates_insert on storage.objects for insert to authenticated
-  with check (
-    bucket_id = 'estimates'
-    and (select private.is_student())
-    and split_part(name, '/', 1) = (select auth.uid())::text
-    and name ~ '^[0-9a-f-]{36}/[A-Za-z0-9._-]{1,120}\.png$'
-    and (select private.upload_quota_ok())
-  );
-
-create policy estimates_select on storage.objects for select to authenticated
-  using (
-    bucket_id = 'estimates'
-    and (split_part(name, '/', 1) = (select auth.uid())::text or (select private.is_professor()))
-  );
 
 -- ---------------------------------------------------------------------
 -- 12. Seed data (printers, endpoints, inventory) — only when empty
