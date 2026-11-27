@@ -149,9 +149,10 @@ on Supabase's side, so Docker is not needed. (Checked with Supabase CLI 3.4.0.)
 Then:
 1. **Edge Functions > Secrets**: add `ALLOWED_ORIGINS` =
    `https://kryshn7777.github.io,http://localhost:5173`
-2. Check that it sees the real visitor address. Run this (in PowerShell type `curl.exe`, not `curl`):
+2. Check that it sees the real visitor address. Run this in **Git Bash** (comes with Git for Windows;
+   PowerShell mangles the quotes):
    ```bash
-   curl.exe -s -X POST "https://<project-ref>.supabase.co/functions/v1/login" -H "apikey: <anon key>" -H "Authorization: Bearer <anon key>" -H "Content-Type: application/json" -H "X-Forwarded-For: 1.2.3.4" -d "{\"identifier\":\"100000000\",\"password\":\"wrong-password\"}"
+   curl -s -X POST "https://<project-ref>.supabase.co/functions/v1/login" -H "apikey: <anon key>" -H "Authorization: Bearer <anon key>" -H "Content-Type: application/json" -H "X-Forwarded-For: 1.2.3.4" -d '{"identifier":"100000000","password":"wrong-password"}'
    ```
    Expected answer: `{"error":"Matriculation number or password is incorrect."}`.
    Then in the SQL Editor: `select key from private.rate_limits where key like 'ip:%';`
@@ -170,13 +171,14 @@ The professor does this, logged in at `https://cloud.bstsrhberlin.com`:
 4. Copy the link. The **token** is the last part: `https://cloud.bstsrhberlin.com/s/<token>`.
 5. Give you the token and the password privately.
 
-Check the link works for programs (WebDAV). On your PC (`curl.exe` in PowerShell):
+Check the link works for programs (WebDAV). In **Git Bash** on your PC:
 
 ```bash
-curl.exe -s -o NUL -w "%{http_code}" -u "anonymous:<share password>" -X PROPFIND -H "Depth: 1" "https://cloud.bstsrhberlin.com/public.php/dav/files/<token>/"
+curl -s -o /dev/null -w "%{http_code}\n" -u 'anonymous:<share password>' -X PROPFIND -H "Depth: 1" "https://cloud.bstsrhberlin.com/public.php/dav/files/<token>/"
 ```
 
-(On Git Bash, macOS or Linux, use `-o /dev/null` instead of `-o NUL`.)
+(Single quotes keep special characters in the password intact. The password ends up in your shell
+history; run `history -c` afterwards if the PC is shared.)
 
 - `207`: works. The user name for Step 9 is `anonymous`.
 - `401`: retry with the **token** as user name instead of `anonymous`. Whichever gives `207` is the user name.
