@@ -432,6 +432,34 @@ export const LiveProvider: React.FC<{ children: React.ReactNode }> = ({ children
     addToast('info', 'Signed Out', 'You have logged out of the SRH 3D Printing System.');
   };
 
+  const requestPasswordReset: AppContextValue['requestPasswordReset'] = async (email) => {
+    const e = email.trim().toLowerCase();
+    if (!SRH_EMAIL_RE.test(e)) return { ok: false, error: 'Please enter your SRH university email address.' };
+    const { error } = await supabase.auth.resetPasswordForEmail(e, {
+      redirectTo: `${window.location.origin}${import.meta.env.BASE_URL}reset-password`,
+    });
+    if (error) {
+      if (error.code === 'over_email_send_rate_limit' || error.status === 429) {
+        return { ok: false, error: 'Please wait a minute before requesting another email.' };
+      }
+      return { ok: false, error: 'Could not send the email. Please try again later.' };
+    }
+    // same answer whether or not the address has an account
+    return { ok: true, message: `If ${e} has an account, we sent a link to reset the password. It expires after one hour.` };
+  };
+
+  const updatePassword: AppContextValue['updatePassword'] = async (password) => {
+    if (password.length < 8) return { ok: false, error: 'Password must be at least 8 characters.' };
+    const { error } = await supabase.auth.updateUser({ password });
+    if (error) {
+      if (error.code === 'weak_password') return { ok: false, error: 'That password is too weak. Use at least 8 characters with letters and numbers.' };
+      if (error.code === 'same_password') return { ok: false, error: 'Please choose a password you have not used before.' };
+      return { ok: false, error: 'Could not change the password. Request a new reset email and try again.' };
+    }
+    addToast('success', 'Password Changed', 'Your new password is active.');
+    return { ok: true };
+  };
+
   /* ---------- requests ---------- */
   const createOrSubmitRequest: AppContextValue['createOrSubmitRequest'] = async (payload) => {
     const { matriculationNumber: _ignored, saveAsDraft, existingDraftId, ...rest } = payload;
@@ -615,6 +643,8 @@ export const LiveProvider: React.FC<{ children: React.ReactNode }> = ({ children
         loginByMatriculation,
         switchRoleUser: () => addToast('info', 'Not Available', 'Role switching is only available in demo mode.'),
         logout,
+        requestPasswordReset,
+        updatePassword,
         addToast,
         dismissToast,
         createOrSubmitRequest,

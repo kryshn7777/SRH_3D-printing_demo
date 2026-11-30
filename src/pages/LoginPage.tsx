@@ -541,6 +541,12 @@ export const LoginPage: React.FC = () => {
 
             {isLive && (
               <p className="mt-3 text-[13px] text-center">
+                <Link
+                  to="/forgot-password"
+                  className="block mb-2 underline underline-offset-2 text-[#575756] hover:text-[#171717]"
+                >
+                  Forgot your password?
+                </Link>
                 <button
                   type="button"
                   onClick={() => {

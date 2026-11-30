@@ -4,6 +4,7 @@ import { AppProvider } from './context/AppContext';
 import { AppShell } from './components/AppShell';
 import { LoginPage } from './pages/LoginPage';
 import { SignUpPage } from './pages/SignUpPage';
+import { ForgotPasswordPage, ResetPasswordPage } from './pages/PasswordResetPages';
 import { StudentDashboardPage } from './pages/StudentDashboardPage';
 import { AvailablePrintersPage } from './pages/AvailablePrintersPage';
 import { NewRequestPage } from './pages/NewRequestPage';
@@ -35,6 +36,8 @@ export const App: React.FC = () => {
         {/* Screen 1 — Login Page */}
         <Route path="/login" element={<LoginPage />} />
         <Route path="/signup" element={<SignUpPage />} />
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/reset-password" element={<ResetPasswordPage />} />
 
         {/* Screen 2 — Student Dashboard */}
         <Route

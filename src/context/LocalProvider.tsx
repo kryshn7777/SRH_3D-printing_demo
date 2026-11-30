@@ -901,6 +901,8 @@ export const LocalProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         loginByMatriculation,
         switchRoleUser,
         logout,
+        requestPasswordReset: async () => ({ ok: false, error: 'Password reset needs the live backend.' }),
+        updatePassword: async () => ({ ok: false, error: 'Password reset needs the live backend.' }),
         addToast,
         dismissToast,
         createOrSubmitRequest: resolved(createOrSubmitRequest),

@@ -79,6 +79,10 @@ export interface AppContextValue {
   /** Demo only: no-op on the live backend. */
   switchRoleUser: (userId: string) => void;
   logout: () => void;
+  /** Live only: emails a reset link. Reports success for unknown addresses too, so it cannot probe accounts. */
+  requestPasswordReset: (email: string) => Async;
+  /** Live only: sets a new password for the current session (the one the reset link opens). */
+  updatePassword: (password: string) => Async;
   addToast: (type: ToastNotification['type'], title: string, message: string) => void;
   dismissToast: (id: string) => void;
   createOrSubmitRequest: (payload: CreateRequestPayload) => Async<PrintRequest>;

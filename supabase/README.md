@@ -68,7 +68,8 @@ Never paste a secret into chat, an issue, the repo or a file in it.
 
 **Authentication > URL Configuration:**
 - Site URL: `https://kryshn7777.github.io/SRH_3D-printing_demo/`
-- Redirect URLs: the same address, plus `http://localhost:5173/` for development
+- Redirect URLs (the `**` is needed so the password-reset link `/reset-password` is allowed):
+  `https://kryshn7777.github.io/SRH_3D-printing_demo/**` and `http://localhost:5173/**` for development
 
 **CAPTCHA: leave it off.** Supabase's CAPTCHA also guards password sign-in. The `login` function
 (website and lab PC) does not send a captcha token yet, so switching it on would break every login.
@@ -260,6 +261,28 @@ Follow `local-client/README.md`. In short:
 - [ ] Log out: Bambu Studio closes and `%LOCALAPPDATA%\SRH-3DP\session` is gone.
 - [ ] The professor revokes access: the request no longer appears on the lab PC.
 
+## Password reset (professor demo)
+
+Works for staff and students, in live mode only. The login page shows **Forgot your password?**
+(`/forgot-password`). The person enters their SRH email, gets a link, and the link opens
+`/reset-password`, where they choose a new password and are signed in.
+
+Needs: Steps 1 to 5 and 7 done, and the Step 3 redirect URLs. Mail must actually arrive (Step 4):
+the built-in Supabase sender only delivers to members of your Supabase team (about 2 mails an hour),
+so for a demo either add the professor to your Supabase team or set up SMTP.
+
+Demo run, with the professor:
+- [ ] Staff sign-up with the invitation code (Step 5), confirmation mail, log in with the email and
+      the chosen sample password: professor dashboard opens.
+- [ ] Log out. **Forgot your password?** > email > "If ... has an account, we sent a link."
+- [ ] Open the mail **in the same browser** (the reset uses a one-time code kept in that browser), click
+      the link, set a new password: the dashboard opens.
+- [ ] Log out and log in with the new password. The old one no longer works.
+
+Notes: the link works once and expires after one hour. Unknown addresses get the same answer, so
+the page cannot be used to find out who has an account. Supabase allows one reset mail per address
+per minute.
+
 ## Troubleshooting
 
 Function logs: **Edge Functions > (function) > Logs**.
@@ -271,6 +294,8 @@ Function logs: **Edge Functions > (function) > Logs**.
 | "Too many attempts. Please wait 15 minutes…" | Login rate limit hit | Wait 15 minutes |
 | "Login is busy. Please try again in a minute." | Supabase Auth's own limit (many logins at once) | Wait a minute; see Known limits |
 | "Please use your SRH university email address." | Non-SRH email at sign-up | Use `@srh-berlin.de` / `@srh.de` |
+| Reset: "This link is invalid or has expired." | Link used twice, older than 1 hour, opened in another browser, or the redirect URL is not allowed | Request a new link in the same browser; check Step 3 redirect URLs |
+| Reset: mail never arrives | Built-in sender only reaches Supabase team members | Step 4 (SMTP) or add the address to your team |
 | Upload: "Storage is not configured." | Missing secret, or key not 32 bytes base64 | Step 9 |
 | Upload: "Upload failed. Please try again." | Share link wrong or read-only; log shows `MKCOL 401`, `PUT 401/403` | Steps 8 and 9 |
 | Log shows `PUT 507` | BST-Cloud account full | Free space or a bigger quota |
