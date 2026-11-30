@@ -6,8 +6,11 @@ import {
   PCLogEntry,
   AccessGrant,
   InventoryItem,
+  MaintenanceKind,
+  MaintenanceReport,
   ALL_MATERIALS,
 } from '../types/models';
+import { CHECKLIST } from '../utils/maintenance';
 
 export const DEPARTMENTS = [
   'B.Eng. Applied Mechatronic Systems',
@@ -165,6 +168,37 @@ export const SEED_PRINTERS: Printer[] = [
       'Resin printer: filament choice does not apply, confirm resin with lab staff',
       'Wear nitrile gloves; wash and cure parts after printing',
     ],
+  },
+];
+
+// Dates match the seed printers' lastMaintainedOn. `fail` marks one checklist line as failed with a note.
+const seedChecks = (kind: MaintenanceKind, fail?: { at: number; note: string }) =>
+  CHECKLIST[kind].map((item, i) =>
+    fail && i === fail.at
+      ? { item, result: 'FAIL' as const, note: fail.note }
+      : { item, result: 'PASS' as const }
+  );
+
+export const SEED_MAINTENANCE_REPORTS: MaintenanceReport[] = [
+  {
+    id: 'MR-0001', printerId: 'PR-01', printerName: 'Bambu P1P - 528', kind: 'MONTHLY',
+    performedOn: '2026-10-28', performedBy: 'Lab In-Charge', serialNumber: '01P00A-528', firmware: '01.08.02.00',
+    printHours: 412, downtimeHours: 1, checks: seedChecks('MONTHLY'), findings: 'No defects found.',
+    correctiveAction: '', partsReplaced: 'None', outcome: 'IN_SERVICE', recordedBy: 'Lab In-Charge', createdAt: '2026-10-28T10:00:00.000Z',
+  },
+  {
+    id: 'MR-0002', printerId: 'PR-05', printerName: 'Bambu X1C', kind: 'MONTHLY',
+    performedOn: '2026-11-02', performedBy: 'Lab In-Charge', serialNumber: '00M00A-X1C', firmware: '01.08.03.00',
+    printHours: 689, downtimeHours: 2, checks: seedChecks('MONTHLY'), findings: 'AMS desiccant saturated; hardened nozzle shows no wear.',
+    correctiveAction: 'AMS desiccant replaced.', partsReplaced: 'AMS desiccant pack', outcome: 'IN_SERVICE', recordedBy: 'Lab In-Charge', createdAt: '2026-11-02T10:00:00.000Z',
+  },
+  {
+    id: 'MR-0003', printerId: 'PR-06', printerName: 'Voron 2.4 - 1', kind: 'WEEKLY',
+    performedOn: '2026-10-20', performedBy: 'Ajinkya Keskar', serialNumber: 'V2-0001', firmware: 'Klipper v0.12',
+    printHours: 220, downtimeHours: 3,
+    checks: seedChecks('WEEKLY', { at: 2, note: 'Partial clog, under-extrusion on test print' }),
+    findings: 'Nozzle partially clogged; gantry slightly out of level.',
+    correctiveAction: 'Nozzle replaced and gantry re-levelled; test print passed.', partsReplaced: 'Nozzle 0.4 mm', outcome: 'IN_SERVICE', recordedBy: 'Ajinkya Keskar', createdAt: '2026-10-20T10:00:00.000Z',
   },
 ];
 

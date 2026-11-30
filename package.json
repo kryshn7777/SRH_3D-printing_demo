@@ -8,7 +8,7 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "test:db": "node supabase/tests/schema.test.mjs",
-    "test:unit": "node tests/sliceEstimate.test.ts && node supabase/functions/files/crypto.test.ts"
+    "test:unit": "node tests/maintenance.test.ts && node tests/sliceEstimate.test.ts && node supabase/functions/files/crypto.test.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.0",

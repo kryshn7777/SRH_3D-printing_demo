@@ -163,6 +163,39 @@ export interface AccessGrant {
   revokedReason?: string;
 }
 
+export type MaintenanceKind = 'WEEKLY' | 'MONTHLY';
+export type CheckResult = 'PASS' | 'ATTENTION' | 'FAIL' | 'NA';
+export type MaintenanceOutcome = 'IN_SERVICE' | 'RESTRICTED' | 'OUT_OF_SERVICE';
+
+export interface MaintenanceCheck {
+  item: string; // label snapshot, so old reports survive checklist changes
+  result: CheckResult;
+  note?: string;
+}
+
+// One signed-off inspection of one FDM printer. Append-only: reports are never edited or deleted.
+export interface MaintenanceReport {
+  id: string; // e.g. 'MR-0001'
+  printerId: string;
+  printerName: string;
+  kind: MaintenanceKind;
+  performedOn: string; // YYYY-MM-DD
+  performedBy: string;
+  serialNumber: string;
+  firmware: string;
+  printHours?: number;
+  downtimeHours?: number;
+  checks: MaintenanceCheck[];
+  findings: string;
+  correctiveAction: string;
+  partsReplaced: string;
+  outcome: MaintenanceOutcome;
+  recordedBy: string;
+  createdAt: string; // ISO
+}
+
+export type NewMaintenanceReport = Omit<MaintenanceReport, 'id' | 'printerName' | 'recordedBy' | 'createdAt'>;
+
 export type InventoryCategory = 'FILAMENT' | 'SPARE_PART';
 
 export interface InventoryItem {

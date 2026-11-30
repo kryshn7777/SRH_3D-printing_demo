@@ -638,6 +638,8 @@ export const LiveProvider: React.FC<{ children: React.ReactNode }> = ({ children
         pcLogs,
         accessGrants,
         inventory,
+        // ponytail: maintenance sheets are local demo only; add a maintenance_reports table + RLS to go live
+        maintenanceReports: [],
         toasts,
         signUpStudent,
         loginByMatriculation,
@@ -654,6 +656,7 @@ export const LiveProvider: React.FC<{ children: React.ReactNode }> = ({ children
         updatePrinterStatus,
         addPrinter,
         updatePrinterMaintenance,
+        addMaintenanceReport: async () => ({ ok: false, error: 'Maintenance sheets are not available on the live backend yet.' }),
         toggleUserActive,
         addInventoryItem,
         setInventoryQuantity,

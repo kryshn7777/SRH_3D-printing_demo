@@ -12,8 +12,11 @@ import {
   PrinterAvailability,
   AttachmentMetadata,
   ApprovalContact,
+  MaintenanceReport,
+  NewMaintenanceReport,
 } from '../types/models';
 import { hasEstimate } from '../utils/sliceEstimate';
+import { validateReport } from '../utils/maintenance';
 import {
   SEED_USERS,
   SEED_PRINTERS,
@@ -22,6 +25,7 @@ import {
   SEED_PC_LOGS,
   SEED_ACCESS_GRANTS,
   SEED_INVENTORY,
+  SEED_MAINTENANCE_REPORTS,
   DEPARTMENTS,
 } from '../data/seedData';
 import { hashPassword, newSalt } from '../utils/passwordHash';
@@ -37,6 +41,7 @@ const STORAGE_KEYS = {
   PC_LOGS: 'srh_3dp_pc_logs_v6',
   ACCESS_GRANTS: 'srh_3dp_access_grants_v6',
   INVENTORY: 'srh_3dp_inventory_v6',
+  MAINTENANCE_REPORTS: 'srh_3dp_maint_reports_v6',
   CREDENTIALS: 'srh_3dp_credentials_v6',
 };
 
@@ -121,6 +126,9 @@ export const LocalProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [inventory, setInventory] = useState<InventoryItem[]>(() =>
     loadFromStorage(STORAGE_KEYS.INVENTORY, SEED_INVENTORY)
   );
+  const [maintenanceReports, setMaintenanceReports] = useState<MaintenanceReport[]>(() =>
+    loadFromStorage(STORAGE_KEYS.MAINTENANCE_REPORTS, SEED_MAINTENANCE_REPORTS)
+  );
   const [credentials, setCredentials] = useState<Credentials>(() =>
     loadFromStorage(STORAGE_KEYS.CREDENTIALS, {})
   );
@@ -184,6 +192,14 @@ export const LocalProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       // ignore
     }
   }, [inventory]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.MAINTENANCE_REPORTS, JSON.stringify(maintenanceReports));
+    } catch {
+      // ignore
+    }
+  }, [maintenanceReports]);
 
   useEffect(() => {
     try {
@@ -782,6 +798,41 @@ export const LocalProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return { ok: true };
   };
 
+  const addMaintenanceReport = (r: NewMaintenanceReport): ServiceResult<MaintenanceReport> => {
+    if (currentUser?.role !== 'LAB_INCHARGE') {
+      return { ok: false, error: 'Only the lab in-charge can record maintenance reports.' };
+    }
+    const printer = printers.find((p) => p.id === r.printerId);
+    if (!printer || printer.technology !== 'FDM') {
+      return { ok: false, error: 'Maintenance sheets cover FDM printers only.' };
+    }
+    const error = validateReport(r, new Date().toLocaleDateString('en-CA'));
+    if (error) return { ok: false, error };
+    const nextNum =
+      Math.max(0, ...maintenanceReports.map((m) => parseInt(m.id.replace('MR-', ''), 10) || 0)) + 1;
+    const created: MaintenanceReport = {
+      ...r,
+      performedBy: r.performedBy.trim(),
+      id: `MR-${String(nextNum).padStart(4, '0')}`,
+      printerName: printer.name,
+      recordedBy: currentUser.name,
+      createdAt: new Date().toISOString(),
+    };
+    setMaintenanceReports((prev) => [created, ...prev]);
+    // keep the printer card's "last maintained" in step, unless this is a backdated report
+    if (!printer.lastMaintainedOn || r.performedOn >= printer.lastMaintainedOn) {
+      setPrinters((prev) =>
+        prev.map((p) =>
+          p.id === printer.id
+            ? { ...p, lastMaintainedOn: r.performedOn, lastMaintainedBy: created.performedBy }
+            : p
+        )
+      );
+    }
+    addToast('success', 'Inspection Recorded', `${created.id} saved for ${printer.name}.`);
+    return { ok: true, data: created };
+  };
+
   const addPrinter = (newPrinter: Omit<Printer, 'id'>): ServiceResult<Printer> => {
     if (!canManagePrinters) {
       return { ok: false, error: 'Only the approver or lab in-charge can add printers.' };
@@ -873,6 +924,7 @@ export const LocalProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setPcLogs(SEED_PC_LOGS);
     setAccessGrants(SEED_ACCESS_GRANTS);
     setInventory(SEED_INVENTORY);
+    setMaintenanceReports(SEED_MAINTENANCE_REPORTS);
     setCredentials({});
     setCurrentUserId('USR-STU-01');
     Object.values(STORAGE_KEYS).forEach((k) => localStorage.removeItem(k));
@@ -896,6 +948,7 @@ export const LocalProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         pcLogs,
         accessGrants,
         inventory,
+        maintenanceReports,
         toasts,
         signUpStudent,
         loginByMatriculation,
@@ -917,6 +970,7 @@ export const LocalProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         updatePrinterStatus: resolved(updatePrinterStatus),
         addPrinter: resolved(addPrinter),
         updatePrinterMaintenance: resolved(updatePrinterMaintenance),
+        addMaintenanceReport: resolved(addMaintenanceReport),
         toggleUserActive: resolved(toggleUserActive),
         addInventoryItem: resolved(addInventoryItem),
         setInventoryQuantity: resolved(setInventoryQuantity),

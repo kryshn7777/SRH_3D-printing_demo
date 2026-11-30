@@ -12,6 +12,8 @@ import {
   AttachmentMetadata,
   ApprovalContact,
   PrintEstimate,
+  MaintenanceReport,
+  NewMaintenanceReport,
 } from '../types/models';
 
 export interface ToastNotification {
@@ -102,6 +104,10 @@ export interface AppContextValue {
     printerId: string,
     info: { notes: string; on: string; by: string }
   ) => Async;
+  /** Maintenance sheets: local demo mode only for now (empty on the live backend). */
+  maintenanceReports: MaintenanceReport[];
+  /** Lab in-charge only. Reports are append-only. */
+  addMaintenanceReport: (report: NewMaintenanceReport) => Async<MaintenanceReport>;
   toggleUserActive: (userId: string) => Async;
   addInventoryItem: (
     item: Omit<InventoryItem, 'id' | 'updatedAt' | 'updatedBy'>

@@ -12,6 +12,7 @@ import { PrinterAvailabilityBadge } from '../components/StatusBadge';
 import { PrinterIllustration } from '../components/PrinterIllustration';
 import { MaintenanceInfo } from '../components/MaintenanceInfo';
 import { Printer, PrinterAvailability, SupportedMaterial } from '../types/models';
+import { dueStatus } from '../utils/maintenance';
 
 type LabSection = 'printers' | 'users';
 
@@ -26,6 +27,7 @@ export const LabManagementPage: React.FC = () => {
     updatePrinterMaintenance,
     toggleUserActive,
     isLive,
+    maintenanceReports,
     switchRoleUser,
     addToast,
   } = useApp();
@@ -50,6 +52,12 @@ export const LabManagementPage: React.FC = () => {
   useEffect(() => {
     setActiveSection(searchParams.get('section') === 'users' ? 'users' : 'printers');
   }, [searchParams]);
+
+  const today = new Date().toLocaleDateString('en-CA');
+  const sheetOverdue = (p: Printer) =>
+    !isLive &&
+    p.technology === 'FDM' &&
+    (['WEEKLY', 'MONTHLY'] as const).some((k) => dueStatus(maintenanceReports, p.id, k, today).overdue);
 
   const openMaintenance = (p: Printer) => {
     setMaintPrinter(p);
@@ -259,13 +267,29 @@ export const LabManagementPage: React.FC = () => {
                 <div className="basis-full pt-3 border-t border-slate-100 flex items-start justify-between gap-3">
                   <MaintenanceInfo printer={p} />
                   {currentUser?.role !== 'STUDENT' && (
-                    <button
-                      type="button"
-                      onClick={() => openMaintenance(p)}
-                      className="shrink-0 px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
-                    >
-                      Edit maintenance
-                    </button>
+                    <div className="shrink-0 flex flex-col items-end gap-1.5">
+                      {sheetOverdue(p) && (
+                        <span className="px-2 py-0.5 rounded bg-red-100 text-red-700 text-[11px] font-semibold">
+                          Inspection overdue
+                        </span>
+                      )}
+                      {!isLive && p.technology === 'FDM' && (
+                        <button
+                          type="button"
+                          onClick={() => navigate(`/manage/maintenance/${p.id}`)}
+                          className="px-3 py-1.5 rounded-lg bg-[#1662F3] hover:bg-[#1251D1] text-white text-xs font-semibold cursor-pointer"
+                        >
+                          Maintenance sheet
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => openMaintenance(p)}
+                        className="px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
+                      >
+                        Edit maintenance
+                      </button>
+                    </div>
                   )}
                 </div>
               </div>

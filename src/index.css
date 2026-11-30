@@ -219,3 +219,13 @@
 ::-webkit-scrollbar-thumb:hover {
   background: #94A3B8;
 }
+
+/* Maintenance sheet: print only the sheet (A4), hide the app chrome */
+@media print {
+  @page { size: A4; margin: 12mm; }
+  body:has(.print-sheet) :is(header, aside, footer, [aria-live]) { display: none !important; }
+  body:has(.print-sheet) main { padding: 0 !important; max-width: none !important; }
+  body:has(.print-sheet) .min-h-screen { background: #fff !important; }
+  .print-sheet { border: 0 !important; box-shadow: none !important; max-width: none !important; padding: 0 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .print-sheet tr { break-inside: avoid; }
+}

@@ -13,6 +13,7 @@ import { StudentRequestDetailsPage } from './pages/StudentRequestDetailsPage';
 import { ProfessorDashboardPage } from './pages/ProfessorDashboardPage';
 import { ProfessorReviewPage } from './pages/ProfessorReviewPage';
 import { LabManagementPage } from './pages/LabManagementPage';
+import { MaintenanceSheetPage } from './pages/MaintenanceSheetPage';
 import { AuditLogPage } from './pages/AuditLogPage';
 import { InventoryPage } from './pages/InventoryPage';
 import { PrinterAccessPage } from './pages/PrinterAccessPage';
@@ -115,6 +116,16 @@ export const App: React.FC = () => {
           element={
             <ShellRoute>
               <LabManagementPage />
+            </ShellRoute>
+          }
+        />
+
+        {/* Printer maintenance sheet (lab in-charge records, professor views) */}
+        <Route
+          path="/manage/maintenance/:printerId"
+          element={
+            <ShellRoute>
+              <MaintenanceSheetPage />
             </ShellRoute>
           }
         />
