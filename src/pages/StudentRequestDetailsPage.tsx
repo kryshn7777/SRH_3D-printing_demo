@@ -48,11 +48,15 @@ export const StudentRequestDetailsPage: React.FC = () => {
   const requestApprovals = approvals.filter((a) => a.requestId === request.id);
 
   const handleDownloadModel = async () => {
-    await triggerModelDownload(
+    const ok = await triggerModelDownload(
       request.attachment.fileName,
       request.attachment.storageKey,
       request.attachment.previewKey
     );
+    if (!ok) {
+      addToast('error', 'Download Failed', 'The model file could not be loaded. Please try again.');
+      return;
+    }
     addToast(
       'info',
       'Downloading 3D Model',

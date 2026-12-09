@@ -1,9 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { RotateCcw, ZoomIn, ZoomOut, Box } from 'lucide-react';
 import {
-  loadModelBlob,
+  loadModelOrSeed,
   parseStlOrObjGeometry,
-  generateSeedStlArrayBuffer,
   ParsedMeshGeometry,
 } from '../utils/stlStorageAndParser';
 
@@ -164,6 +163,7 @@ export const CadModelPreview: React.FC<{
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [mesh, setMesh] = useState<ParsedMeshGeometry | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [yaw, setYaw] = useState(-0.65);
   const [pitch, setPitch] = useState(0.52);
   const [zoom, setZoom] = useState(1.0);
@@ -178,24 +178,17 @@ export const CadModelPreview: React.FC<{
 
   useEffect(() => {
     let cancelled = false;
+    // Clear first: the previous file's mesh must not stay up as if it were this one.
+    setMesh(null);
+    setLoadFailed(false);
     async function loadGeometry() {
-      let buffer: ArrayBuffer | null = null;
-      let targetName = fileName || 'model.stl';
-      if (storageKey) {
-        const stored = await loadModelBlob(storageKey);
-        if (stored && stored.buffer) {
-          buffer = stored.buffer;
-          targetName = stored.fileName || targetName;
-        }
+      const model = await loadModelOrSeed(fileName, storageKey, previewKey);
+      if (cancelled) return;
+      if (!model) {
+        setLoadFailed(true);
+        return;
       }
-      if (!buffer) {
-        buffer = generateSeedStlArrayBuffer(previewKey);
-        targetName = 'seed.stl';
-      }
-      const parsed = parseStlOrObjGeometry(buffer, targetName);
-      if (!cancelled && parsed) {
-        setMesh(parsed);
-      }
+      setMesh(parseStlOrObjGeometry(model.buffer, model.fileName));
     }
     loadGeometry();
     return () => {
@@ -493,6 +486,15 @@ export const CadModelPreview: React.FC<{
           <RotateCcw className="w-3 h-3" />
         </button>
       </div>
+
+      {loadFailed && (
+        <p
+          role="alert"
+          className="absolute inset-0 flex items-center justify-center px-4 text-center text-xs font-semibold text-amber-300 pointer-events-none"
+        >
+          Model file could not be loaded.
+        </p>
+      )}
 
       {/* Bottom Mesh Telemetry Bar */}
       {mesh && (

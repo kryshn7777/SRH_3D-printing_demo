@@ -558,25 +558,32 @@ export function generateSeedStlArrayBuffer(
 }
 
 /**
- * Downloads either the real uploaded file from IndexedDB or the procedural binary STL for seeded requests.
+ * The mesh bytes of a request. A stored file that cannot be loaded gives null: never put a sample in place
+ * of a real upload. The generated sample is only for seeded demo requests, which have no storageKey.
  */
+export async function loadModelOrSeed(
+  fileName: string,
+  storageKey?: string,
+  previewKey?: string
+): Promise<{ buffer: ArrayBuffer; fileName: string } | null> {
+  if (!storageKey) {
+    return { buffer: generateSeedStlArrayBuffer(previewKey || 'bracket-joint'), fileName: 'seed.stl' };
+  }
+  const record = await loadModelBlob(storageKey);
+  return record?.buffer ? { buffer: record.buffer, fileName: record.fileName || fileName } : null;
+}
+
+/** Downloads the request's model. Returns false, and downloads nothing, if the stored file cannot be loaded. */
 export async function triggerModelDownload(
   fileName: string,
   storageKey?: string,
   previewKey?: string
-): Promise<void> {
-  let buffer: ArrayBuffer | null = null;
-  if (storageKey) {
-    const record = await loadModelBlob(storageKey);
-    if (record && record.buffer) {
-      buffer = record.buffer;
-    }
-  }
-  if (!buffer) {
-    buffer = generateSeedStlArrayBuffer(previewKey || 'bracket-joint');
-  }
+): Promise<boolean> {
+  const model = await loadModelOrSeed(fileName, storageKey, previewKey);
+  if (!model) return false;
 
-  downloadBlob(new Blob([buffer], { type: 'application/octet-stream' }), fileName || 'srh_model.stl');
+  downloadBlob(new Blob([model.buffer], { type: 'application/octet-stream' }), fileName || 'srh_model.stl');
+  return true;
 }
 
 /**
