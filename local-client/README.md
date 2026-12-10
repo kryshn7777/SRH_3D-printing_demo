@@ -30,7 +30,8 @@ If `config.json` is missing, the window shows "This station is not configured".
 
 ## Demo (no Supabase, no `config.json`)
 
-Double-click `run_demo.bat`. Any matriculation number and password work, the requests are samples and
+Double-click `run_demo.bat`. Click **Sign in as demo user** (any matriculation number and password
+also work), the requests are samples and
 **Open in Bambu Studio** opens a 20 mm test cube. Unlike the real station, the demo never closes
 Bambu Studio. Close a running station window first.
 

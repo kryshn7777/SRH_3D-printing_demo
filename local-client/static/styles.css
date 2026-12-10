@@ -133,29 +133,6 @@ body {
   max-width: 660px;
 }
 
-.tag-overline {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.4rem 0.9rem;
-  border-radius: 12px 12px 12px 2px;
-  background-color: rgba(0, 23, 37, 0.85);
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  color: #FFFFFF;
-  font-size: 0.75rem;
-  font-weight: 700;
-  letter-spacing: 0.166em;
-  text-transform: uppercase;
-  margin-bottom: 1.25rem;
-}
-
-.tag-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background-color: var(--color-primary);
-}
-
 .srh-stage-headline {
   font-family: inherit;
   font-weight: 700;
@@ -365,7 +342,7 @@ body {
 .srh-btn-secondary:hover {
   background-color: var(--color-bg-grey);
   border-color: var(--color-primary);
-  color: var(--color-primary);
+  color: var(--color-primary-dark);
 }
 
 .quick-demo-box {

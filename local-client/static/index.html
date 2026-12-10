@@ -86,13 +86,8 @@
     <div class="stage-container">
       <!-- Left Hero Column -->
       <div class="hero-content">
-        <div class="tag-overline">
-          <span class="tag-dot"></span>
-          SRH University Berlin • MakerLab Bambu Kiosk
-        </div>
-
         <h1 style="margin-bottom: 1.5rem;">
-          <span class="srh-stage-headline">3D Printing for Ideas that Matter - SRH University</span>
+          <span class="srh-stage-headline">3D Printing - SRH University</span>
         </h1>
 
         <p class="hero-description">
@@ -111,12 +106,6 @@
             <div class="status-card-header">Station</div>
             <div class="status-card-value">
               MakerLab Lab PC
-            </div>
-          </div>
-          <div class="status-card">
-            <div class="status-card-header"></div>
-            <div class="status-card-value" style="color: #38BDF8;">
-              
             </div>
           </div>
         </div>
@@ -179,6 +168,9 @@
 
               <button type="submit" id="login-btn" class="srh-btn-primary">
                 Log in
+              </button>
+              <button type="button" id="demo-login-btn" class="srh-btn-secondary" style="display: none; margin-top: 0.75rem;">
+                Sign in as demo user
               </button>
             </form>
 
@@ -380,6 +372,13 @@
       showStation(data.user);
     });
 
+    // shown in demo mode only; the real station has no such account
+    el('demo-login-btn').addEventListener('click', () => {
+      matriculationInput.value = '1100421';
+      passwordInput.value = 'demo';
+      loginForm.requestSubmit();
+    });
+
     el('logout-btn').addEventListener('click', async () => {
       await api('POST', '/api/logout');
       showLogin(demo
@@ -401,6 +400,7 @@
       }
       if (data.demo) {
         demo = true;
+        el('demo-login-btn').style.display = '';
         viewLogin.querySelector('.card-subtitle').textContent =
           'Demo mode: sample data only. Any matriculation number and password work.';
         viewAuth.querySelector('.card-overline').textContent = 'Demo mode: sample data';
