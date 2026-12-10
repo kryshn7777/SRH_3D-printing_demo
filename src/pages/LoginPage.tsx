@@ -376,7 +376,7 @@ export const LoginPage: React.FC = () => {
               {/* Exact SRH .b_headline--h2 > .b_stage-headline with box-decoration-break: clone */}
               <h1 className="font-srh-headline text-[36px] sm:text-[46px] lg:text-[54px] font-bold leading-[1.275] tracking-[0.3px]">
                 <span className="srh-stage-headline">
-                  3D Printing for Ideas that Matter - SRH University
+                  3D Printing - SRH University
                 </span>
               </h1>
 
