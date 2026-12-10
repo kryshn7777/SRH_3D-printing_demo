@@ -81,5 +81,30 @@ class ServerTests(unittest.TestCase):
                 server.SESSION.update(token=None, user=None, last_activity=0.0)
 
 
+class DemoModeTests(unittest.TestCase):
+    def test_demo_runs_without_supabase_and_leaves_bambu_alone(self):
+        names = ("CONFIG", "DEMO", "login", "profile", "logout", "approved_requests", "download_model")
+        saved = {n: getattr(server, n) for n in names if hasattr(server, n)}
+        self.addCleanup(lambda: vars(server).update(saved))
+        server.use_demo()
+        closed, opened = [], []
+        with tempfile.TemporaryDirectory() as d, \
+                patch.object(server, "STATION_DIR", Path(d)), \
+                patch.object(server, "close_bambu", lambda: closed.append(1)), \
+                patch.object(server, "purge_station_dir", lambda *a: None), \
+                patch.object(server, "find_bambu_studio", lambda: "bambu-studio.exe"), \
+                patch.object(server.subprocess, "Popen", lambda args, **k: opened.append(Path(args[1]))):
+            out = server.do_login({"matriculationNumber": "123", "password": "anything"})
+            self.assertEqual(out["user"]["matriculation_number"], "123")
+            view = server.current_view(server.require_token())
+            self.assertEqual({r["at_station"] for r in view}, {True, False})  # one card is greyed out
+            server.do_open({"requestId": view[0]["id"]})
+            self.assertEqual(opened[0].read_bytes().count(b"facet normal"), 12)  # a real cube
+            server.do_logout({})
+        # a demo runs on someone's own PC: never force-close their Bambu Studio
+        self.assertEqual(closed, [])
+        self.assertIsNone(server.SESSION["token"])
+
+
 if __name__ == "__main__":
     unittest.main()

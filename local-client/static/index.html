@@ -262,6 +262,7 @@
     const statusBox = el('launch-status-box');
     const statusBambuLabel = el('status-bambu-label');
     let loggedIn = false;
+    let demo = false;
 
     function showAlert(msg, isError = true) {
       alertBox.textContent = msg;
@@ -381,7 +382,9 @@
 
     el('logout-btn').addEventListener('click', async () => {
       await api('POST', '/api/logout');
-      showLogin('Logged out. Bambu Studio was closed and your model was deleted from this PC.');
+      showLogin(demo
+        ? 'Logged out. Sample model deleted. Demo mode leaves Bambu Studio open.'
+        : 'Logged out. Bambu Studio was closed and your model was deleted from this PC.');
     });
 
     async function checkStatus() {
@@ -395,6 +398,12 @@
         loginForm.style.display = 'none';
         viewLogin.querySelector('.card-subtitle').textContent = 'This station is not configured';
         return;
+      }
+      if (data.demo) {
+        demo = true;
+        viewLogin.querySelector('.card-subtitle').textContent =
+          'Demo mode: sample data only. Any matriculation number and password work.';
+        viewAuth.querySelector('.card-overline').textContent = 'Demo mode: sample data';
       }
       if (data.logged_in && !loggedIn) showStation(data.user);
       if (!data.logged_in && loggedIn) showLogin('Your session ended. Please log in again.');

@@ -10,6 +10,7 @@ import json
 import mimetypes
 import os
 import subprocess
+import sys
 import threading
 import time
 from datetime import datetime, timezone
@@ -17,6 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 
+import demo_api
 from station import (HOST, PORT, STATION_DIR, idle_expired, load_config, purge_station_dir,
                      request_allowed, safe_local_name, static_path, station_view)
 from supabase_api import ApiError, approved_requests, download_model, login, logout, profile
@@ -36,6 +38,15 @@ BAMBU_PATHS = [
 # ponytail: one global lock, fine for a one-student kiosk
 LOCK = threading.Lock()
 SESSION = {"token": None, "user": None, "last_activity": 0.0}
+DEMO = False
+
+
+def use_demo() -> None:
+    """Swap Supabase for the sample data in demo_api. Only for `--demo`."""
+    global DEMO
+    DEMO = True
+    globals().update({name: getattr(demo_api, name) for name in
+                      ("CONFIG", "login", "profile", "logout", "approved_requests", "download_model")})
 
 
 def find_bambu_studio():
@@ -62,7 +73,8 @@ def end_session() -> None:
     with LOCK:
         token = SESSION["token"]
         SESSION.update(token=None, user=None, last_activity=0.0)
-    close_bambu()
+    if not DEMO:  # a demo runs on someone's own PC: do not force-close their Bambu Studio
+        close_bambu()
     purge_station_dir()
     if token and CONFIG:
         logout(CONFIG, token)
@@ -203,6 +215,7 @@ class StationRequestHandler(BaseHTTPRequestHandler):
                 "bambu_detected": find_bambu_studio() is not None,
                 "logged_in": bool(SESSION["token"]),
                 "user": SESSION["user"],
+                "demo": DEMO,
             })
             return
         if path == "/api/requests":
@@ -250,7 +263,7 @@ def run_server():
     print("=" * 70)
     print(f"SRH MakerLab station client on http://{HOST}:{PORT}")
     print(f"Bambu Studio : {find_bambu_studio() or 'NOT DETECTED'}")
-    print(f"Configured   : {'yes' if CONFIG else 'NO - copy config.example.json to config.json'}")
+    print(f"Configured   : {'DEMO (sample data)' if DEMO else 'yes' if CONFIG else 'NO - copy config.example.json to config.json'}")
     print("=" * 70)
     try:
         httpd.serve_forever()
@@ -259,4 +272,6 @@ def run_server():
 
 
 if __name__ == "__main__":
+    if "--demo" in sys.argv:
+        use_demo()
     run_server()

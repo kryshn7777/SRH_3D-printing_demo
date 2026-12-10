@@ -25,9 +25,19 @@ if %ERRORLEVEL% NEQ 0 (
     exit /b 1
 )
 
+:: A second server would share the port and the old one would keep answering
+:: (only a listening socket shows 0.0.0.0:0, in every Windows language)
+netstat -ano -p tcp | findstr /C:"127.0.0.1:5175" | findstr /C:"0.0.0.0:0" >nul
+if %ERRORLEVEL% EQU 0 (
+    echo [ERROR] The station is already running. Close the minimized
+    echo         "SRH MakerLab Gateway Server" window, then start again.
+    pause
+    exit /b 1
+)
+
 :: Start local backend server in a separate background window
 echo [1/3] Starting Local Station Gateway Server on port 5175...
-start "SRH MakerLab Gateway Server" /min python server.py
+start "SRH MakerLab Gateway Server" /min python server.py %*
 
 :: Wait 1.5 seconds for the server socket to initialize
 timeout /t 2 /nobreak >nul

@@ -28,6 +28,12 @@ Python 3.11 or newer, standard library only. Nothing else to install.
 
 If `config.json` is missing, the window shows "This station is not configured".
 
+## Demo (no Supabase, no `config.json`)
+
+Double-click `run_demo.bat`. Any matriculation number and password work, the requests are samples and
+**Open in Bambu Studio** opens a 20 mm test cube. Unlike the real station, the demo never closes
+Bambu Studio. Close a running station window first.
+
 ## What a student does
 
 1. Logs in with matriculation number and password.
